@@ -19,4 +19,5 @@
     <string name="chat_input_placeholder">Escribe un mensaje...</string>
     <string name="sign_out">Cerrar sesión</string>
     <string name="change_code">Cambiar código</string>
+    <string name="github_repo" translatable="false">neka160925-code/Pc-soporte</string>
 </resources>

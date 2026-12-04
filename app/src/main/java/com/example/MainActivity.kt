@@ -1,5 +1,7 @@
 package com.example
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -36,6 +38,8 @@ import com.example.auth.attemptAutoSignIn
 import com.example.auth.authStateFlow
 import com.example.auth.signOut
 import com.example.data.AccessPreferences
+import com.example.data.GitHubReleaseChecker
+import com.example.data.GitHubReleaseInfo
 import com.example.data.TechSupportRepository
 import com.example.ui.AuthScreen
 import com.example.ui.PortalRoute
@@ -43,6 +47,7 @@ import com.example.ui.RoleAccessScreen
 import com.example.ui.SupportChatScreen
 import com.example.ui.TechSupportViewModel
 import com.example.ui.TechnicianDashboardScreen
+import com.example.ui.UpdateAvailableDialog
 import com.example.ui.theme.CyberBackground
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.TechSoporteTheme
@@ -72,6 +77,7 @@ fun AppContent() {
     val currentUser by Firebase.auth.authStateFlow()
         .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
     var autoSignInChecked by remember { mutableStateOf(Firebase.auth.currentUser != null) }
+    var availableRelease by remember { mutableStateOf<GitHubReleaseInfo?>(null) }
 
     LaunchedEffect(Unit) {
         if (Firebase.auth.currentUser == null) {
@@ -83,6 +89,10 @@ fun AppContent() {
                 scope = scope
             )
         }
+    }
+
+    LaunchedEffect(Unit) {
+        availableRelease = GitHubReleaseChecker.checkForUpdate(context)
     }
 
     val user = currentUser
@@ -107,6 +117,18 @@ fun AppContent() {
                 credentialManager = credentialManager
             )
         }
+    }
+
+    availableRelease?.let { release ->
+        UpdateAvailableDialog(
+            release = release,
+            onUpdateNow = {
+                availableRelease = null
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(release.htmlUrl))
+                context.startActivity(intent)
+            },
+            onDismiss = { availableRelease = null }
+        )
     }
 }
 

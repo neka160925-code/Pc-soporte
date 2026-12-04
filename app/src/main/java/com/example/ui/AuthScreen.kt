@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -189,8 +190,11 @@ fun AuthScreen(
                         Spacer(modifier = Modifier.height(16.dp))
                         Surface(
                             color = MaterialTheme.colorScheme.errorContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("auth_error_banner")
                         ) {
                             Text(
                                 text = errorMessage.orEmpty(),
@@ -218,10 +222,13 @@ fun AuthScreen(
                                 onAuthError = { msg ->
                                     isLoading = false
                                     errorMessage = msg
+                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                 },
                                 scope = scope,
-                                onAuthCancelled = {
+                                onAuthCancelled = { cancelMsg ->
                                     isLoading = false
+                                    errorMessage = cancelMsg
+                                    Toast.makeText(context, cancelMsg, Toast.LENGTH_LONG).show()
                                 }
                             )
                         },
