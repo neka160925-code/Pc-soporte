@@ -10,6 +10,8 @@ on:
       - main
       - master
   workflow_dispatch:
+permissions:
+  contents: write
 
 jobs:
   build-apk:
@@ -56,3 +58,10 @@ jobs:
           name: techsoporte-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - name: Publicar en GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: TechSoporte v1.0.${{ github.run_number }}
+          body: "Nueva actualización automática de TechSoporte."
+          files: app/build/outputs/apk/debug/app-debug.apk
