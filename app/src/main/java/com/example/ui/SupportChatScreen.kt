@@ -1,0 +1,992 @@
+package com.example.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.RequestQuote
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import com.example.R
+import com.example.data.ChatMessage
+import com.example.data.ImageCompression
+import com.example.data.MessageType
+import com.example.data.QuoteStatus
+import com.example.data.SenderRole
+import com.example.data.ServiceOrder
+import com.example.data.ServiceStatus
+import com.example.data.UiState
+import com.example.ui.theme.CyberBackground
+import com.example.ui.theme.CyberBorder
+import com.example.ui.theme.CyberBorderGlow
+import com.example.ui.theme.CyberCyan
+import com.example.ui.theme.CyberCyanContainer
+import com.example.ui.theme.CyberError
+import com.example.ui.theme.CyberErrorContainer
+import com.example.ui.theme.CyberGreenContainer
+import com.example.ui.theme.CyberNeonGreen
+import com.example.ui.theme.CyberSurface
+import com.example.ui.theme.CyberSurfaceElevated
+import java.text.NumberFormat
+import java.util.Locale
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SupportChatScreen(
+    orderCode: String,
+    order: ServiceOrder?,
+    messagesState: UiState<List<ChatMessage>>,
+    isTechSession: Boolean,
+    isBusyAction: Boolean,
+    onBackToTechPanel: () -> Unit,
+    onSwitchCode: () -> Unit,
+    onUpdateStatus: (ServiceOrder, ServiceStatus) -> Unit,
+    onSendText: (ServiceOrder, String) -> Unit,
+    onSendQuote: (ServiceOrder, String, Double, String, () -> Unit) -> Unit,
+    onSendImage: (ServiceOrder, String, String) -> Unit,
+    onRespondToQuote: (ServiceOrder, String, QuoteStatus) -> Unit,
+    onNotifyError: (String) -> Unit
+) {
+    if (isTechSession) {
+        BackHandler(onBack = onBackToTechPanel)
+    }
+
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+
+    var messageInput by remember { mutableStateOf("") }
+    var showQuoteDialog by remember { mutableStateOf(false) }
+    var pendingImageBase64 by remember { mutableStateOf<String?>(null) }
+    var pendingImageBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    var pendingImageCaption by remember { mutableStateOf("") }
+    var isProcessingImage by remember { mutableStateOf(false) }
+    var expandedImageBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+
+    fun handleSelectedImageUri(uri: Uri) {
+        val currentOrder = order ?: return
+        scope.launch {
+            isProcessingImage = true
+            val result = ImageCompression.compressUriToBase64(context, uri)
+            isProcessingImage = false
+            result.fold(
+                onSuccess = { encoded ->
+                    pendingImageBase64 = encoded
+                    pendingImageBitmap = ImageCompression.decodeBase64ToImageBitmap(encoded)
+                    pendingImageCaption = ""
+                },
+                onFailure = { err ->
+                    onNotifyError(err.localizedMessage ?: "No se pudo procesar la foto.")
+                }
+            )
+            // Keep reference clean if order changed
+            @Suppress("UNUSED_EXPRESSION")
+            currentOrder
+        }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+        onResult = { uri -> if (uri != null) handleSelectedImageUri(uri) }
+    )
+
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture(),
+        onResult = { success ->
+            val capturedUri = pendingCameraUri
+            if (success && capturedUri != null) {
+                handleSelectedImageUri(capturedUri)
+            }
+        }
+    )
+
+    fun launchCameraCapture() {
+        try {
+            val file = ImageCompression.createTempCameraFile(context)
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file
+            )
+            pendingCameraUri = uri
+            takePictureLauncher.launch(uri)
+        } catch (e: Exception) {
+            onNotifyError("No se pudo abrir la cámara en este dispositivo.")
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { granted ->
+            if (granted) {
+                launchCameraCapture()
+            } else {
+                onNotifyError("Permiso de cámara denegado. Puedes adjuntar fotos desde la galería.")
+            }
+        }
+    )
+
+    val messages = (messagesState as? UiState.Success)?.data.orEmpty()
+
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) {
+            listState.animateScrollToItem(messages.lastIndex)
+        }
+    }
+
+    Scaffold(
+        containerColor = CyberBackground,
+        topBar = {
+            TopAppBar(
+                navigationIcon = {
+                    if (isTechSession) {
+                        IconButton(
+                            onClick = onBackToTechPanel,
+                            modifier = Modifier.testTag("chat_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Volver al panel",
+                                tint = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                    }
+                },
+                title = {
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = order?.orderCode ?: orderCode,
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontFamily = MaterialTheme.typography.labelMedium.fontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = CyberCyan
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (isTechSession) {
+                                    order?.clientName ?: ""
+                                } else {
+                                    "Soporte Técnico"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (order != null) {
+                            Text(
+                                text = order.deviceModel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    if (isTechSession && order != null) {
+                        IconButton(
+                            onClick = {
+                                shareOrderCode(
+                                    context = context,
+                                    orderCode = order.orderCode,
+                                    clientName = order.clientName,
+                                    deviceModel = order.deviceModel
+                                )
+                            },
+                            modifier = Modifier.testTag("chat_share_code_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Share,
+                                contentDescription = stringResource(R.string.share_code_title),
+                                tint = CyberCyan
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = onSwitchCode,
+                        modifier = Modifier.testTag("chat_switch_code_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Key,
+                            contentDescription = stringResource(R.string.change_code),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = CyberBackground)
+            )
+        },
+        bottomBar = {
+            Surface(
+                color = CyberSurface,
+                border = BorderStroke(1.dp, CyberBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = {
+                            val granted = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.CAMERA
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (granted) launchCameraCapture()
+                            else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        },
+                        enabled = order != null && !isProcessingImage,
+                        modifier = Modifier.testTag("chat_camera_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PhotoCamera,
+                            contentDescription = "Tomar foto con cámara",
+                            tint = CyberCyan
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        enabled = order != null && !isProcessingImage,
+                        modifier = Modifier.testTag("chat_gallery_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PhotoLibrary,
+                            contentDescription = "Adjuntar foto de galería",
+                            tint = CyberCyan
+                        )
+                    }
+
+                    if (isTechSession) {
+                        IconButton(
+                            onClick = { showQuoteDialog = true },
+                            enabled = order != null,
+                            modifier = Modifier.testTag("chat_quote_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.RequestQuote,
+                                contentDescription = "Enviar cotización destacada",
+                                tint = CyberNeonGreen
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = messageInput,
+                        onValueChange = { messageInput = it.take(1000) },
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.chat_input_placeholder),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        },
+                        maxLines = 4,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(
+                            onSend = {
+                                val currentOrder = order
+                                if (currentOrder != null && messageInput.isNotBlank()) {
+                                    onSendText(currentOrder, messageInput)
+                                    messageInput = ""
+                                }
+                            }
+                        ),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = CyberCyan,
+                            unfocusedBorderColor = CyberBorder,
+                            focusedContainerColor = CyberSurfaceElevated,
+                            unfocusedContainerColor = CyberSurfaceElevated
+                        ),
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("chat_message_input")
+                    )
+
+                    Spacer(modifier = Modifier.width(6.dp))
+
+                    Surface(
+                        onClick = {
+                            val currentOrder = order ?: return@Surface
+                            if (messageInput.isNotBlank()) {
+                                onSendText(currentOrder, messageInput)
+                                messageInput = ""
+                            }
+                        },
+                        enabled = order != null && messageInput.isNotBlank(),
+                        color = if (messageInput.isNotBlank()) CyberNeonGreen else CyberSurfaceElevated,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("chat_send_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = "Enviar mensaje",
+                                tint = if (messageInput.isNotBlank()) CyberBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            if (order != null) {
+                LiveServiceStatusBar(
+                    currentStatus = order.statusEnum,
+                    isTechnician = isTechSession,
+                    onStatusSelected = { newStatus -> onUpdateStatus(order, newStatus) }
+                )
+            }
+
+            if (isProcessingImage) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(CyberCyanContainer)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        color = CyberCyan,
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Optimizando imagen...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CyberCyan
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .widthIn(max = 720.dp)
+                    .fillMaxWidth()
+            ) {
+                when (messagesState) {
+                    is UiState.Loading -> {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = CyberCyan)
+                        }
+                    }
+
+                    is UiState.Error -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(20.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Text(
+                                    text = messagesState.message,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.padding(16.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    is UiState.Success -> {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (order != null) {
+                                item(key = "order_summary_pin") {
+                                    OrderPinnedSummaryCard(order = order, isTechSession = isTechSession)
+                                }
+                            }
+
+                            items(
+                                items = messages,
+                                key = { it.id }
+                            ) { msg ->
+                                val isMine = if (isTechSession) {
+                                    msg.roleEnum == SenderRole.TECH
+                                } else {
+                                    msg.roleEnum == SenderRole.CLIENT
+                                }
+
+                                when (msg.messageType) {
+                                    MessageType.QUOTE -> {
+                                        QuoteHighlightCard(
+                                            message = msg,
+                                            canRespond = !isTechSession && msg.quoteStatusEnum == QuoteStatus.PENDIENTE,
+                                            onApprove = {
+                                                order?.let { onRespondToQuote(it, msg.id, QuoteStatus.APROBADA) }
+                                            },
+                                            onReject = {
+                                                order?.let { onRespondToQuote(it, msg.id, QuoteStatus.RECHAZADA) }
+                                            }
+                                        )
+                                    }
+
+                                    MessageType.IMAGE -> {
+                                        ImageChatBubble(
+                                            message = msg,
+                                            isMine = isMine,
+                                            onImageClick = { bmp -> expandedImageBitmap = bmp }
+                                        )
+                                    }
+
+                                    MessageType.TEXT -> {
+                                        TextChatBubble(
+                                            message = msg,
+                                            isMine = isMine
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showQuoteDialog && order != null) {
+        SendQuoteDialog(
+            isSending = isBusyAction,
+            onDismiss = { showQuoteDialog = false },
+            onSendQuote = { desc, amount, items ->
+                onSendQuote(order, desc, amount, items) {
+                    showQuoteDialog = false
+                }
+            }
+        )
+    }
+
+    if (pendingImageBase64 != null && order != null) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!isBusyAction) {
+                    pendingImageBase64 = null
+                    pendingImageBitmap = null
+                }
+            },
+            containerColor = CyberSurface,
+            title = { Text("Enviar Foto", style = MaterialTheme.typography.headlineSmall) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    pendingImageBitmap?.let { bmp ->
+                        Image(
+                            bitmap = bmp,
+                            contentDescription = "Vista previa de foto",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(220.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                        )
+                    }
+                    OutlinedTextField(
+                        value = pendingImageCaption,
+                        onValueChange = { pendingImageCaption = it.take(300) },
+                        label = { Text("Comentario o detalle (opcional)") },
+                        placeholder = { Text("Ej. Conector dañado en tarjeta madre") },
+                        maxLines = 2,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = CyberCyan,
+                            unfocusedBorderColor = CyberBorder,
+                            focusedContainerColor = CyberSurfaceElevated,
+                            unfocusedContainerColor = CyberSurfaceElevated
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val b64 = pendingImageBase64 ?: return@Button
+                        onSendImage(order, pendingImageCaption, b64)
+                        pendingImageBase64 = null
+                        pendingImageBitmap = null
+                    },
+                    enabled = !isBusyAction,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CyberNeonGreen,
+                        contentColor = CyberBackground
+                    ),
+                    modifier = Modifier.testTag("confirm_send_image_button")
+                ) {
+                    Text("Enviar Foto", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pendingImageBase64 = null
+                        pendingImageBitmap = null
+                    }
+                ) {
+                    Text("Cancelar", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        )
+    }
+
+    if (expandedImageBitmap != null) {
+        Dialog(onDismissRequest = { expandedImageBitmap = null }) {
+            Surface(
+                color = CyberBackground,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, CyberBorder)
+            ) {
+                Box(modifier = Modifier.padding(8.dp)) {
+                    Image(
+                        bitmap = expandedImageBitmap!!,
+                        contentDescription = "Foto ampliada",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(420.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    )
+                    IconButton(
+                        onClick = { expandedImageBitmap = null },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .background(CyberBackground.copy(alpha = 0.7f), CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "Cerrar vista previa",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OrderPinnedSummaryCard(
+    order: ServiceOrder,
+    isTechSession: Boolean
+) {
+    Surface(
+        color = CyberSurface,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, CyberBorderGlow),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Filled.Computer,
+                        contentDescription = null,
+                        tint = CyberCyan,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = order.deviceModel,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                if (isTechSession) {
+                    Text(
+                        text = if (order.clientUid != null) "Cliente conectado" else "Sin vincular",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (order.clientUid != null) CyberNeonGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (!order.issueDescription.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Diagnóstico inicial: ${order.issueDescription}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TextChatBubble(
+    message: ChatMessage,
+    isMine: Boolean
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start
+    ) {
+        Surface(
+            color = if (isMine) CyberCyanContainer else CyberSurface,
+            shape = RoundedCornerShape(
+                topStart = 18.dp,
+                topEnd = 18.dp,
+                bottomStart = if (isMine) 18.dp else 4.dp,
+                bottomEnd = if (isMine) 4.dp else 18.dp
+            ),
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (isMine) CyberCyan.copy(alpha = 0.45f) else CyberBorder
+            ),
+            modifier = Modifier.widthIn(max = 310.dp)
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Text(
+                    text = message.senderName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (message.roleEnum == SenderRole.TECH) CyberNeonGreen else CyberCyan
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = message.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = formatShortTime(message.createdAt),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.End)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImageChatBubble(
+    message: ChatMessage,
+    isMine: Boolean,
+    onImageClick: (ImageBitmap) -> Unit
+) {
+    val bitmap = remember(message.id, message.imageData) {
+        message.imageData?.let { ImageCompression.decodeBase64ToImageBitmap(it) }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start
+    ) {
+        Surface(
+            color = if (isMine) CyberCyanContainer else CyberSurface,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (isMine) CyberCyan.copy(alpha = 0.45f) else CyberBorder
+            ),
+            modifier = Modifier.widthIn(max = 280.dp)
+        ) {
+            Column(modifier = Modifier.padding(10.dp)) {
+                Text(
+                    text = message.senderName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (message.roleEnum == SenderRole.TECH) CyberNeonGreen else CyberCyan
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                if (bitmap != null) {
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = message.text,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(190.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onImageClick(bitmap) }
+                    )
+                } else {
+                    Surface(
+                        color = CyberSurfaceElevated,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(120.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("Imagen no disponible", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                if (message.text.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = message.text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = formatShortTime(message.createdAt),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.End)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuoteHighlightCard(
+    message: ChatMessage,
+    canRespond: Boolean,
+    onApprove: () -> Unit,
+    onReject: () -> Unit
+) {
+    val currency = remember { NumberFormat.getCurrencyInstance(Locale("es", "MX")) }
+    val amountText = currency.format(message.quoteAmount ?: 0.0)
+    val quoteStatus = message.quoteStatusEnum
+
+    val statusColor = when (quoteStatus) {
+        QuoteStatus.APROBADA -> CyberNeonGreen
+        QuoteStatus.RECHAZADA -> CyberError
+        QuoteStatus.PENDIENTE -> CyberCyan
+    }
+    val statusContainer = when (quoteStatus) {
+        QuoteStatus.APROBADA -> CyberGreenContainer
+        QuoteStatus.RECHAZADA -> CyberErrorContainer
+        QuoteStatus.PENDIENTE -> CyberCyanContainer
+    }
+
+    Surface(
+        color = CyberSurface,
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.5.dp, CyberNeonGreen.copy(alpha = 0.65f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("quote_card_${message.id}")
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Filled.RequestQuote,
+                        contentDescription = null,
+                        tint = CyberNeonGreen,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "COTIZACIÓN DESTACADA",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = CyberNeonGreen
+                    )
+                }
+
+                Surface(
+                    color = statusContainer,
+                    shape = RoundedCornerShape(50)
+                ) {
+                    Text(
+                        text = quoteStatus.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = statusColor,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = amountText,
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontFamily = MaterialTheme.typography.labelMedium.fontFamily,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = CyberNeonGreen
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = message.text,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            if (!message.quoteItems.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    color = CyberSurfaceElevated,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = message.quoteItems,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+
+            if (canRespond) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onReject,
+                        border = BorderStroke(1.dp, CyberError.copy(alpha = 0.7f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("quote_reject_${message.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = null,
+                            tint = CyberError,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Rechazar", color = CyberError)
+                    }
+
+                    Button(
+                        onClick = onApprove,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CyberNeonGreen,
+                            contentColor = CyberBackground
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("quote_approve_${message.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Aprobar", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}

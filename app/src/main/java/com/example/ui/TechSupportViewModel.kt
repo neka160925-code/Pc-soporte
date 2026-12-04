@@ -1,0 +1,414 @@
+package com.example.ui
+
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.AccessPreferences
+import com.example.data.ChatMessage
+import com.example.data.QuoteStatus
+import com.example.data.SenderRole
+import com.example.data.ServiceOrder
+import com.example.data.ServiceStatus
+import com.example.data.TECH_MASTER_CODE
+import com.example.data.TechSupportRepository
+import com.example.data.UiState
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+sealed interface PortalRoute {
+    data object LoadingPrefs : PortalRoute
+    data object RoleAccess : PortalRoute
+    data object TechnicianPanel : PortalRoute
+    data class SupportChat(val orderCode: String, val isTechSession: Boolean) : PortalRoute
+}
+
+private data class ChatTarget(
+    val orderCode: String,
+    val isTechSession: Boolean
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class TechSupportViewModel(
+    private val repository: TechSupportRepository,
+    private val accessPreferences: AccessPreferences,
+    private val currentUserId: String,
+    private val currentUserEmail: String?,
+    private val currentUserName: String
+) : ViewModel() {
+
+    private val _route = MutableStateFlow<PortalRoute>(PortalRoute.LoadingPrefs)
+    val route: StateFlow<PortalRoute> = _route.asStateFlow()
+
+    private val _accessError = MutableStateFlow<String?>(null)
+    val accessError: StateFlow<String?> = _accessError.asStateFlow()
+
+    private val _isVerifyingAccess = MutableStateFlow(false)
+    val isVerifyingAccess: StateFlow<Boolean> = _isVerifyingAccess.asStateFlow()
+
+    private val _isBusyAction = MutableStateFlow(false)
+    val isBusyAction: StateFlow<Boolean> = _isBusyAction.asStateFlow()
+
+    private val _uiMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val uiMessages = _uiMessages.asSharedFlow()
+
+    private val _statusFilter = MutableStateFlow<ServiceStatus?>(null)
+    val statusFilter: StateFlow<ServiceStatus?> = _statusFilter.asStateFlow()
+
+    private val _newlyCreatedOrder = MutableStateFlow<ServiceOrder?>(null)
+    val newlyCreatedOrder: StateFlow<ServiceOrder?> = _newlyCreatedOrder.asStateFlow()
+
+    private val isTechModeEnabled = MutableStateFlow(false)
+    private val activeChatTarget = MutableStateFlow<ChatTarget?>(null)
+    private var lastSyncedClientUidForOrder: String? = null
+
+    val ordersState: StateFlow<UiState<List<ServiceOrder>>> = isTechModeEnabled
+        .flatMapLatest { enabled ->
+            if (!enabled) {
+                flowOf<UiState<List<ServiceOrder>>>(UiState.Loading)
+            } else {
+                repository.observeTechnicianOrders(currentUserId, currentUserEmail)
+                    .map<List<ServiceOrder>, UiState<List<ServiceOrder>>> { UiState.Success(it) }
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val rootError = firestoreError ?: error
+                        Log.w(TAG, "Error observing technician orders", rootError)
+                        emit(UiState.Error(rootError.message ?: "No se pudieron cargar las órdenes."))
+                    }
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Loading
+        )
+
+    val activeOrder: StateFlow<ServiceOrder?> = activeChatTarget
+        .flatMapLatest { target ->
+            if (target == null) {
+                flowOf(null)
+            } else {
+                repository.observeOrder(target.orderCode)
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        Log.w(TAG, "Error observing active order", firestoreError ?: error)
+                        emit(null)
+                    }
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = null
+        )
+
+    val chatMessagesState: StateFlow<UiState<List<ChatMessage>>> = activeChatTarget
+        .flatMapLatest { target ->
+            if (target == null) {
+                flowOf<UiState<List<ChatMessage>>>(UiState.Loading)
+            } else {
+                repository.observeMessages(
+                    orderId = target.orderCode,
+                    currentUserId = currentUserId,
+                    currentUserEmail = currentUserEmail,
+                    isTechRole = target.isTechSession
+                )
+                    .map<List<ChatMessage>, UiState<List<ChatMessage>>> { UiState.Success(it) }
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val rootError = firestoreError ?: error
+                        Log.w(TAG, "Error observing chat messages", rootError)
+                        emit(UiState.Error(rootError.message ?: "No se pudieron sincronizar los mensajes."))
+                    }
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Loading
+        )
+
+    init {
+        restoreSavedAccessCode()
+        observeActiveOrderSync()
+    }
+
+    private fun restoreSavedAccessCode() {
+        viewModelScope.launch {
+            val savedCode = accessPreferences.savedAccessCode.firstOrNull()
+            if (savedCode.isNullOrBlank()) {
+                _route.value = PortalRoute.RoleAccess
+            } else {
+                authenticateCode(savedCode, persistOnSuccess = false)
+            }
+        }
+    }
+
+    private fun observeActiveOrderSync() {
+        viewModelScope.launch {
+            activeOrder
+                .distinctUntilChanged { old, new ->
+                    old?.orderCode == new?.orderCode &&
+                        old?.clientUid == new?.clientUid &&
+                        old?.unreadByTech == new?.unreadByTech &&
+                        old?.unreadByClient == new?.unreadByClient
+                }
+                .collect { order ->
+                    val target = activeChatTarget.value ?: return@collect
+                    if (order == null) return@collect
+                    if (target.isTechSession && !order.clientUid.isNullOrBlank()) {
+                        val syncKey = "${order.orderCode}:${order.clientUid}"
+                        if (lastSyncedClientUidForOrder != syncKey) {
+                            lastSyncedClientUidForOrder = syncKey
+                            repository.syncMissingClientUidOnMessages(order)
+                        }
+                    }
+                    val unreadCount = if (target.isTechSession) order.unreadByTech else order.unreadByClient
+                    if (unreadCount > 0L) {
+                        repository.markOrderAsRead(order.orderCode, target.isTechSession)
+                    }
+                }
+        }
+    }
+
+    fun clearAccessError() {
+        _accessError.value = null
+    }
+
+    fun submitAccessCode(rawCode: String) {
+        val normalized = rawCode.trim().uppercase()
+        if (normalized.isEmpty()) {
+            _accessError.value = "Ingresa un código de acceso válido."
+            return
+        }
+        viewModelScope.launch {
+            authenticateCode(normalized, persistOnSuccess = true)
+        }
+    }
+
+    private suspend fun authenticateCode(normalized: String, persistOnSuccess: Boolean) {
+        _isVerifyingAccess.value = true
+        _accessError.value = null
+
+        if (normalized == TECH_MASTER_CODE) {
+            val result = repository.verifyTechnicianAccess(currentUserName)
+            _isVerifyingAccess.value = false
+            result.fold(
+                onSuccess = {
+                    if (persistOnSuccess) {
+                        accessPreferences.saveAccessCode(TECH_MASTER_CODE)
+                    }
+                    activeChatTarget.value = null
+                    isTechModeEnabled.value = true
+                    _route.value = PortalRoute.TechnicianPanel
+                },
+                onFailure = { error ->
+                    isTechModeEnabled.value = false
+                    _accessError.value = error.localizedMessage ?: "No se pudo validar el acceso de técnico."
+                    _route.value = PortalRoute.RoleAccess
+                }
+            )
+        } else {
+            val result = repository.openOrderByCode(normalized, currentUserEmail)
+            _isVerifyingAccess.value = false
+            result.fold(
+                onSuccess = { order ->
+                    if (persistOnSuccess) {
+                        accessPreferences.saveAccessCode(order.orderCode)
+                    }
+                    isTechModeEnabled.value = false
+                    activeChatTarget.value = ChatTarget(order.orderCode, isTechSession = false)
+                    _route.value = PortalRoute.SupportChat(order.orderCode, isTechSession = false)
+                },
+                onFailure = { error ->
+                    activeChatTarget.value = null
+                    _accessError.value = error.localizedMessage ?: "Código de orden no válido."
+                    if (!persistOnSuccess) {
+                        accessPreferences.clearAccessCode()
+                    }
+                    _route.value = PortalRoute.RoleAccess
+                }
+            )
+        }
+    }
+
+    fun switchRoleOrCode() {
+        viewModelScope.launch {
+            activeChatTarget.value = null
+            isTechModeEnabled.value = false
+            _statusFilter.value = null
+            _accessError.value = null
+            accessPreferences.clearAccessCode()
+            _route.value = PortalRoute.RoleAccess
+        }
+    }
+
+    suspend fun clearSavedAccessBeforeSignOut() {
+        activeChatTarget.value = null
+        isTechModeEnabled.value = false
+        accessPreferences.clearAccessCode()
+    }
+
+    fun setStatusFilter(status: ServiceStatus?) {
+        _statusFilter.value = status
+    }
+
+    fun openOrderFromTechPanel(orderCode: String) {
+        activeChatTarget.value = ChatTarget(orderCode, isTechSession = true)
+        _route.value = PortalRoute.SupportChat(orderCode, isTechSession = true)
+        viewModelScope.launch {
+            repository.markOrderAsRead(orderCode, isTechRole = true)
+        }
+    }
+
+    fun backToTechnicianPanel() {
+        activeChatTarget.value = null
+        isTechModeEnabled.value = true
+        _route.value = PortalRoute.TechnicianPanel
+    }
+
+    suspend fun suggestNextOrderCode(): String {
+        return try {
+            repository.generateUniqueOrderCode()
+        } catch (_: Exception) {
+            "ORD-${(100..999).random()}"
+        }
+    }
+
+    fun createNewOrder(
+        clientName: String,
+        deviceModel: String,
+        issueDescription: String,
+        preferredCode: String?,
+        onCreated: (ServiceOrder) -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusyAction.value = true
+            val result = repository.createOrder(
+                clientName = clientName,
+                deviceModel = deviceModel,
+                issueDescription = issueDescription,
+                preferredCode = preferredCode
+            )
+            _isBusyAction.value = false
+            result.fold(
+                onSuccess = { created ->
+                    _newlyCreatedOrder.value = created
+                    onCreated(created)
+                },
+                onFailure = { error ->
+                    _uiMessages.tryEmit(error.localizedMessage ?: "No se pudo crear la orden.")
+                }
+            )
+        }
+    }
+
+    fun dismissNewlyCreatedOrder() {
+        _newlyCreatedOrder.value = null
+    }
+
+    fun updateServiceStatus(order: ServiceOrder, newStatus: ServiceStatus) {
+        viewModelScope.launch {
+            val result = repository.updateServiceStatus(order, newStatus)
+            result.onFailure { error ->
+                _uiMessages.tryEmit(error.localizedMessage ?: "Error al actualizar estado.")
+            }
+        }
+    }
+
+    fun sendTextMessage(order: ServiceOrder, isTechSession: Boolean, text: String) {
+        viewModelScope.launch {
+            val role = if (isTechSession) SenderRole.TECH else SenderRole.CLIENT
+            val senderName = if (isTechSession) currentUserName else order.clientName
+            val result = repository.sendTextMessage(order, role, senderName, text)
+            result.onFailure { error ->
+                _uiMessages.tryEmit(error.localizedMessage ?: "No se pudo enviar el mensaje.")
+            }
+        }
+    }
+
+    fun sendQuoteMessage(
+        order: ServiceOrder,
+        description: String,
+        amount: Double,
+        itemsBreakdown: String,
+        onSent: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusyAction.value = true
+            val result = repository.sendQuoteMessage(
+                order = order,
+                senderName = currentUserName,
+                description = description,
+                amount = amount,
+                itemsBreakdown = itemsBreakdown
+            )
+            _isBusyAction.value = false
+            result.fold(
+                onSuccess = { onSent() },
+                onFailure = { error ->
+                    _uiMessages.tryEmit(error.localizedMessage ?: "No se pudo enviar la cotización.")
+                }
+            )
+        }
+    }
+
+    fun sendImageMessage(
+        order: ServiceOrder,
+        isTechSession: Boolean,
+        caption: String,
+        base64Image: String
+    ) {
+        viewModelScope.launch {
+            _isBusyAction.value = true
+            val role = if (isTechSession) SenderRole.TECH else SenderRole.CLIENT
+            val senderName = if (isTechSession) currentUserName else order.clientName
+            val result = repository.sendImageMessage(order, role, senderName, caption, base64Image)
+            _isBusyAction.value = false
+            result.onFailure { error ->
+                _uiMessages.tryEmit(error.localizedMessage ?: "No se pudo enviar la foto.")
+            }
+        }
+    }
+
+    fun respondToQuote(order: ServiceOrder, messageId: String, status: QuoteStatus) {
+        viewModelScope.launch {
+            val result = repository.updateQuoteStatus(order, messageId, status)
+            result.onFailure { error ->
+                _uiMessages.tryEmit(error.localizedMessage ?: "No se pudo actualizar la cotización.")
+            }
+        }
+    }
+
+    fun emitNotice(message: String) {
+        _uiMessages.tryEmit(message)
+    }
+
+    companion object {
+        private const val TAG = "TechSupportVM"
+        private const val STOP_TIMEOUT_MILLIS = 5000L
+    }
+}

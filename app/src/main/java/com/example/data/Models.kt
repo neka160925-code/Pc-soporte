@@ -1,0 +1,119 @@
+package com.example.data
+
+import androidx.annotation.Keep
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.ServerTimestamp
+
+const val TECH_MASTER_CODE = "ADMIN-TECH"
+const val SHOP_ADMIN_EMAIL = "gh.toluca@integritymexico.com"
+
+enum class ServiceStatus(
+    val key: String,
+    val label: String,
+    val shortLabel: String,
+    val stepIndex: Int
+) {
+    EN_DIAGNOSTICO("EN_DIAGNOSTICO", "En Diagnóstico", "Diagnóstico", 0),
+    EN_REPARACION("EN_REPARACION", "En Reparación", "Reparación", 1),
+    ESPERANDO_REFACCION("ESPERANDO_REFACCION", "Esperando Refacción", "Refacción", 2),
+    LISTO_PARA_ENTREGA("LISTO_PARA_ENTREGA", "Listo para Entrega", "Listo", 3);
+
+    companion object {
+        fun fromKey(raw: String?): ServiceStatus {
+            return entries.firstOrNull { it.key == raw } ?: EN_DIAGNOSTICO
+        }
+    }
+}
+
+enum class SenderRole(val key: String) {
+    TECH("TECH"),
+    CLIENT("CLIENT");
+
+    companion object {
+        fun fromKey(raw: String?): SenderRole {
+            return entries.firstOrNull { it.key == raw } ?: CLIENT
+        }
+    }
+}
+
+enum class MessageType(val key: String) {
+    TEXT("TEXT"),
+    QUOTE("QUOTE"),
+    IMAGE("IMAGE");
+
+    companion object {
+        fun fromKey(raw: String?): MessageType {
+            return entries.firstOrNull { it.key == raw } ?: TEXT
+        }
+    }
+}
+
+enum class QuoteStatus(val key: String, val label: String) {
+    PENDIENTE("PENDIENTE", "Pendiente de aprobación"),
+    APROBADA("APROBADA", "Cotización aprobada"),
+    RECHAZADA("RECHAZADA", "Cotización rechazada");
+
+    companion object {
+        fun fromKey(raw: String?): QuoteStatus {
+            return entries.firstOrNull { it.key == raw } ?: PENDIENTE
+        }
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ServiceOrder(
+    @DocumentId val id: String = "",
+    val orderCode: String = "",
+    val technicianId: String = "",
+    val clientUid: String? = null,
+    val clientName: String = "",
+    val deviceModel: String = "",
+    val issueDescription: String? = null,
+    val serviceStatus: String = ServiceStatus.EN_DIAGNOSTICO.key,
+    val lastMessage: String = "",
+    val lastMessageSenderRole: String = SenderRole.TECH.key,
+    val unreadByTech: Long = 0L,
+    val unreadByClient: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val statusEnum: ServiceStatus
+        get() = ServiceStatus.fromKey(serviceStatus)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ChatMessage(
+    @DocumentId val id: String = "",
+    val orderId: String = "",
+    val senderUid: String = "",
+    val senderRole: String = SenderRole.TECH.key,
+    val senderName: String = "",
+    val type: String = MessageType.TEXT.key,
+    val text: String = "",
+    val technicianId: String = "",
+    val clientUid: String? = null,
+    val quoteAmount: Double? = null,
+    val quoteItems: String? = null,
+    val quoteStatus: String? = null,
+    val imageData: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null
+) {
+    val messageType: MessageType
+        get() = MessageType.fromKey(type)
+
+    val roleEnum: SenderRole
+        get() = SenderRole.fromKey(senderRole)
+
+    val quoteStatusEnum: QuoteStatus
+        get() = QuoteStatus.fromKey(quoteStatus)
+}
+
+sealed interface UiState<out T> {
+    data object Loading : UiState<Nothing>
+    data class Success<T>(val data: T) : UiState<T>
+    data class Error(val message: String) : UiState<Nothing>
+}

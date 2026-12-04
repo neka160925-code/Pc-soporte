@@ -1,0 +1,249 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string &&
+             id.size() >= 3 &&
+             id.size() <= 128 &&
+             id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isShopAdminEmail() {
+      return isSignedIn() &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true &&
+             'email' in request.auth.token &&
+             request.auth.token.email == 'gh.toluca@integritymexico.com';
+    }
+
+    function isTechnician() {
+      return isSignedIn() && (
+        isShopAdminEmail() ||
+        exists(/databases/$(database)/documents/technicians/$(request.auth.uid))
+      );
+    }
+
+    // --- Validation Helpers ---
+    function isValidTechnician(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.verifiedCode is string && data.verifiedCode == 'ADMIN-TECH' &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidServiceStatus(status) {
+      return status in ['EN_DIAGNOSTICO', 'EN_REPARACION', 'ESPERANDO_REFACCION', 'LISTO_PARA_ENTREGA'];
+    }
+
+    function isValidOrder(data) {
+      return data.orderCode is string &&
+             data.orderCode.size() >= 4 &&
+             data.orderCode.size() <= 20 &&
+             data.orderCode.matches('^[A-Z0-9\\-]+$') &&
+             data.technicianId is string &&
+             data.technicianId.size() >= 1 &&
+             data.technicianId.size() <= 128 &&
+             (!('clientUid' in data) || data.clientUid == null || (data.clientUid is string && data.clientUid.size() >= 1 && data.clientUid.size() <= 128)) &&
+             data.clientName is string &&
+             data.clientName.size() >= 1 &&
+             data.clientName.size() <= 80 &&
+             data.deviceModel is string &&
+             data.deviceModel.size() >= 1 &&
+             data.deviceModel.size() <= 100 &&
+             (!('issueDescription' in data) || (data.issueDescription is string && data.issueDescription.size() <= 300)) &&
+             isValidServiceStatus(data.serviceStatus) &&
+             data.lastMessage is string &&
+             data.lastMessage.size() <= 300 &&
+             data.lastMessageSenderRole in ['TECH', 'CLIENT'] &&
+             data.unreadByTech is int && data.unreadByTech >= 0 &&
+             data.unreadByClient is int && data.unreadByClient >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMessage(data) {
+      return data.orderId is string &&
+             data.orderId.size() >= 4 &&
+             data.orderId.size() <= 20 &&
+             data.senderUid is string &&
+             data.senderUid.size() >= 1 &&
+             data.senderUid.size() <= 128 &&
+             data.senderRole in ['TECH', 'CLIENT'] &&
+             data.senderName is string &&
+             data.senderName.size() >= 1 &&
+             data.senderName.size() <= 80 &&
+             data.type in ['TEXT', 'QUOTE', 'IMAGE'] &&
+             data.text is string &&
+             data.text.size() <= 1000 &&
+             data.technicianId is string &&
+             data.technicianId.size() >= 1 &&
+             data.technicianId.size() <= 128 &&
+             (!('clientUid' in data) || data.clientUid == null || (data.clientUid is string && data.clientUid.size() >= 1 && data.clientUid.size() <= 128)) &&
+             (!('quoteAmount' in data) || (data.quoteAmount is number && data.quoteAmount >= 0 && data.quoteAmount <= 10000000)) &&
+             (!('quoteItems' in data) || (data.quoteItems is string && data.quoteItems.size() <= 500)) &&
+             (!('quoteStatus' in data) || data.quoteStatus in ['PENDIENTE', 'APROBADA', 'RECHAZADA']) &&
+             (!('imageData' in data) || (data.imageData is string && data.imageData.size() <= 450000)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- Collection: /technicians/{userId} ---
+    match /technicians/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'verifiedCode', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'verifiedCode', 'createdAt']) &&
+                       isValidTechnician(incoming());
+      allow update, delete: if false;
+    }
+
+    // --- Collection: /orders/{orderId} ---
+    match /orders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (
+        isTechnician() ||
+        existing().technicianId == request.auth.uid ||
+        !('clientUid' in existing()) ||
+        existing().clientUid == null ||
+        existing().clientUid == request.auth.uid
+      );
+
+      allow list: if isSignedIn() && (
+        isShopAdminEmail() ||
+        resource.data.technicianId == request.auth.uid
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(orderId) &&
+                       isValidOrder(incoming()) &&
+                       incoming().orderCode == orderId &&
+                       incoming().technicianId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'orderCode', 'technicianId', 'clientName', 'deviceModel',
+                         'serviceStatus', 'lastMessage', 'lastMessageSenderRole',
+                         'unreadByTech', 'unreadByClient', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'orderCode', 'technicianId', 'clientUid', 'clientName',
+                         'deviceModel', 'issueDescription', 'serviceStatus',
+                         'lastMessage', 'lastMessageSenderRole',
+                         'unreadByTech', 'unreadByClient', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isTechnician();
+
+      allow update: if isSignedIn() &&
+                       isValidId(orderId) &&
+                       isValidOrder(incoming()) &&
+                       incoming().orderCode == existing().orderCode &&
+                       incoming().technicianId == existing().technicianId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().keys().hasOnly([
+                         'orderCode', 'technicianId', 'clientUid', 'clientName',
+                         'deviceModel', 'issueDescription', 'serviceStatus',
+                         'lastMessage', 'lastMessageSenderRole',
+                         'unreadByTech', 'unreadByClient', 'createdAt', 'updatedAt'
+                       ]) && (
+                         (isTechnician() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'serviceStatus', 'lastMessage', 'lastMessageSenderRole',
+                            'unreadByTech', 'unreadByClient', 'issueDescription', 'updatedAt'
+                          ])) ||
+                         ((!('clientUid' in existing()) || existing().clientUid == null) &&
+                          incoming().clientUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['clientUid', 'updatedAt'])) ||
+                         ('clientUid' in existing() &&
+                          existing().clientUid == request.auth.uid &&
+                          incoming().clientUid == existing().clientUid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'lastMessage', 'lastMessageSenderRole',
+                            'unreadByTech', 'unreadByClient', 'updatedAt'
+                          ]))
+                       );
+
+      allow delete: if false;
+
+      // --- Subcollection: /orders/{orderId}/messages/{messageId} ---
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(orderId) && isValidId(messageId) && (
+          isShopAdminEmail() ||
+          existing().technicianId == request.auth.uid ||
+          ('clientUid' in existing() && existing().clientUid == request.auth.uid)
+        );
+
+        allow list: if isSignedIn() && (
+          isShopAdminEmail() ||
+          resource.data.technicianId == request.auth.uid ||
+          ('clientUid' in resource.data && resource.data.clientUid == request.auth.uid)
+        );
+
+        allow create: if isSignedIn() &&
+                         isValidId(orderId) &&
+                         isValidId(messageId) &&
+                         isValidMessage(incoming()) &&
+                         incoming().orderId == orderId &&
+                         incoming().senderUid == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'orderId', 'senderUid', 'senderRole', 'senderName',
+                           'type', 'text', 'technicianId', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'orderId', 'senderUid', 'senderRole', 'senderName',
+                           'type', 'text', 'technicianId', 'clientUid',
+                           'quoteAmount', 'quoteItems', 'quoteStatus', 'imageData', 'createdAt'
+                         ]) &&
+                         exists(/databases/$(database)/documents/orders/$(orderId)) && (
+                           (incoming().senderRole == 'TECH' &&
+                            isTechnician() &&
+                            incoming().technicianId == get(/databases/$(database)/documents/orders/$(orderId)).data.technicianId) ||
+                           (incoming().senderRole == 'CLIENT' &&
+                            get(/databases/$(database)/documents/orders/$(orderId)).data.clientUid == request.auth.uid &&
+                            incoming().clientUid == request.auth.uid &&
+                            incoming().technicianId == get(/databases/$(database)/documents/orders/$(orderId)).data.technicianId)
+                         );
+
+        allow update: if isSignedIn() &&
+                         isValidId(orderId) &&
+                         isValidId(messageId) &&
+                         isValidMessage(incoming()) &&
+                         incoming().orderId == existing().orderId &&
+                         incoming().senderUid == existing().senderUid &&
+                         incoming().senderRole == existing().senderRole &&
+                         incoming().technicianId == existing().technicianId &&
+                         incoming().createdAt == existing().createdAt && (
+                           (isTechnician() &&
+                            (!('clientUid' in existing()) || existing().clientUid == null) &&
+                            incoming().clientUid == get(/databases/$(database)/documents/orders/$(orderId)).data.clientUid &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['clientUid'])) ||
+                           (existing().type == 'QUOTE' &&
+                            ((!('clientUid' in existing()) && !('clientUid' in incoming())) ||
+                             ('clientUid' in existing() && incoming().clientUid == existing().clientUid)) &&
+                            (('clientUid' in existing() && existing().clientUid == request.auth.uid) || isTechnician()) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['quoteStatus']))
+                         );
+
+        allow delete: if false;
+      }
+    }
+  }
+}

@@ -1,0 +1,547 @@
+package com.example.data
+
+import android.content.Context
+import com.example.R
+import com.google.firebase.Firebase
+import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.snapshots
+import java.text.NumberFormat
+import java.util.Locale
+import kotlin.random.Random
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+
+class TechSupportRepository(
+    private val db: FirebaseFirestore,
+    private val auth: FirebaseAuth = Firebase.auth
+) {
+    constructor(context: Context) : this(
+        FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id)
+        )
+    )
+
+    private fun requireUserId(): String {
+        return auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Debes iniciar sesión con Google antes de continuar.")
+    }
+
+    private fun isShopAdminEmail(email: String?): Boolean {
+        return email.equals(SHOP_ADMIN_EMAIL, ignoreCase = true)
+    }
+
+    suspend fun verifyTechnicianAccess(displayName: String): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(
+            IllegalStateException("Debes iniciar sesión con Google.")
+        )
+        val path = "technicians/$uid"
+        return try {
+            val docRef = db.collection("technicians").document(uid)
+            val existing = docRef.get().await()
+            if (!existing.exists()) {
+                val safeName = displayName.trim().ifBlank { "Técnico" }.take(80)
+                val payload = mapOf(
+                    "userId" to uid,
+                    "displayName" to safeName,
+                    "verifiedCode" to TECH_MASTER_CODE,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+                docRef.set(payload).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeTechnicianOrders(
+        currentUserId: String,
+        currentUserEmail: String?
+    ): Flow<List<ServiceOrder>> = flow {
+        require(currentUserId.isNotBlank()) { "Usuario no autenticado." }
+        val baseCollection = db.collection("orders")
+        val query = if (isShopAdminEmail(currentUserEmail)) {
+            baseCollection
+        } else {
+            baseCollection.whereEqualTo("technicianId", currentUserId)
+        }
+
+        emitAll(
+            query.snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        ServiceOrder::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.updatedAt ?: it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == currentUserId) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, "orders")
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeOrder(orderId: String): Flow<ServiceOrder?> = flow {
+        val uid = requireUserId()
+        val normalized = orderId.trim().uppercase()
+        require(normalized.isNotBlank()) { "Código de orden inválido." }
+        val docRef = db.collection("orders").document(normalized)
+
+        emitAll(
+            docRef.snapshots()
+                .map { snapshot ->
+                    if (!snapshot.exists()) null
+                    else snapshot.toObject(
+                        ServiceOrder::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.GET, docRef.path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeMessages(
+        orderId: String,
+        currentUserId: String,
+        currentUserEmail: String?,
+        isTechRole: Boolean
+    ): Flow<List<ChatMessage>> = flow {
+        require(currentUserId.isNotBlank()) { "Usuario no autenticado." }
+        val normalized = orderId.trim().uppercase()
+        val collectionRef = db.collection("orders").document(normalized).collection("messages")
+        val query = when {
+            isShopAdminEmail(currentUserEmail) -> collectionRef
+            isTechRole -> collectionRef.whereEqualTo("technicianId", currentUserId)
+            else -> collectionRef.whereEqualTo("clientUid", currentUserId)
+        }
+
+        emitAll(
+            query.snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        ChatMessage::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedBy { it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == currentUserId) {
+                        handleFirestoreError(
+                            exceptionToLog,
+                            OperationType.LIST,
+                            "orders/$normalized/messages"
+                        )
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun createOrder(
+        clientName: String,
+        deviceModel: String,
+        issueDescription: String,
+        preferredCode: String? = null
+    ): Result<ServiceOrder> {
+        var docPath = "orders"
+        return try {
+            val uid = requireUserId()
+            val cleanClient = clientName.trim().take(80)
+            val cleanDevice = deviceModel.trim().take(100)
+            val cleanIssue = issueDescription.trim().take(300)
+            require(cleanClient.isNotEmpty()) { "Ingresa el nombre del cliente." }
+            require(cleanDevice.isNotEmpty()) { "Ingresa el modelo del equipo." }
+
+            val candidateCode = normalizeOrderCode(preferredCode)
+                ?: generateUniqueOrderCode()
+
+            require(candidateCode.length in 4..20 && ORDER_CODE_REGEX.matches(candidateCode)) {
+                "El código debe tener entre 4 y 20 caracteres (A-Z, 0-9 o guion)."
+            }
+
+            val docRef = db.collection("orders").document(candidateCode)
+            docPath = docRef.path
+            if (docRef.get().await().exists()) {
+                return Result.failure(
+                    IllegalStateException("El código $candidateCode ya existe. Genera uno diferente.")
+                )
+            }
+
+            val initialSummary = if (cleanIssue.isNotEmpty()) {
+                "Orden registrada: $cleanIssue".take(300)
+            } else {
+                "Orden registrada. Equipo en recepción para diagnóstico."
+            }
+
+            val payload = mapOf(
+                "orderCode" to candidateCode,
+                "technicianId" to uid,
+                "clientName" to cleanClient,
+                "deviceModel" to cleanDevice,
+                "issueDescription" to cleanIssue.takeIf { it.isNotEmpty() },
+                "serviceStatus" to ServiceStatus.EN_DIAGNOSTICO.key,
+                "lastMessage" to initialSummary,
+                "lastMessageSenderRole" to SenderRole.TECH.key,
+                "unreadByTech" to 0L,
+                "unreadByClient" to 0L,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+
+            docRef.set(payload).await()
+
+            val created = ServiceOrder(
+                id = candidateCode,
+                orderCode = candidateCode,
+                technicianId = uid,
+                clientName = cleanClient,
+                deviceModel = cleanDevice,
+                issueDescription = cleanIssue.takeIf { it.isNotEmpty() },
+                serviceStatus = ServiceStatus.EN_DIAGNOSTICO.key,
+                lastMessage = initialSummary,
+                lastMessageSenderRole = SenderRole.TECH.key,
+                unreadByTech = 0L,
+                unreadByClient = 0L
+            )
+            Result.success(created)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun openOrderByCode(
+        orderCode: String,
+        currentUserEmail: String?
+    ): Result<ServiceOrder> {
+        val normalized = orderCode.trim().uppercase()
+        if (normalized.length !in 4..20 || !ORDER_CODE_REGEX.matches(normalized)) {
+            return Result.failure(
+                IllegalArgumentException("Código inválido. Usa formato como ORD-101.")
+            )
+        }
+        val docRef = db.collection("orders").document(normalized)
+        return try {
+            val uid = requireUserId()
+            val snapshot = docRef.get().await()
+            if (!snapshot.exists()) {
+                return Result.failure(
+                    NoSuchElementException("No se encontró la orden $normalized. Verifica el código con tu técnico.")
+                )
+            }
+            val order = snapshot.toObject(
+                ServiceOrder::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ) ?: return Result.failure(IllegalStateException("No se pudo leer la orden $normalized."))
+
+            val isAdmin = isShopAdminEmail(currentUserEmail)
+            if (order.clientUid == null && order.technicianId != uid && !isAdmin) {
+                docRef.update(
+                    mapOf(
+                        "clientUid" to uid,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+                return Result.success(order.copy(clientUid = uid))
+            }
+            Result.success(order)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateServiceStatus(
+        order: ServiceOrder,
+        newStatus: ServiceStatus
+    ): Result<Unit> {
+        val docRef = db.collection("orders").document(order.orderCode)
+        return try {
+            requireUserId()
+            val preview = "Estado actualizado: ${newStatus.label}".take(300)
+            docRef.update(
+                mapOf(
+                    "serviceStatus" to newStatus.key,
+                    "lastMessage" to preview,
+                    "lastMessageSenderRole" to SenderRole.TECH.key,
+                    "unreadByClient" to FieldValue.increment(1),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markOrderAsRead(orderCode: String, isTechRole: Boolean): Result<Unit> {
+        val docRef = db.collection("orders").document(orderCode)
+        return try {
+            requireUserId()
+            val field = if (isTechRole) "unreadByTech" else "unreadByClient"
+            docRef.update(
+                mapOf(
+                    field to 0L,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendTextMessage(
+        order: ServiceOrder,
+        senderRole: SenderRole,
+        senderName: String,
+        text: String
+    ): Result<Unit> {
+        val cleanText = text.trim().take(1000)
+        if (cleanText.isEmpty()) {
+            return Result.failure(IllegalArgumentException("El mensaje no puede estar vacío."))
+        }
+        return sendMessageInternal(
+            order = order,
+            senderRole = senderRole,
+            senderName = senderName,
+            type = MessageType.TEXT,
+            text = cleanText,
+            previewText = cleanText
+        )
+    }
+
+    suspend fun sendQuoteMessage(
+        order: ServiceOrder,
+        senderName: String,
+        description: String,
+        amount: Double,
+        itemsBreakdown: String
+    ): Result<Unit> {
+        val cleanDesc = description.trim().take(1000)
+        val cleanItems = itemsBreakdown.trim().take(500)
+        if (cleanDesc.isEmpty() || amount < 0.0 || amount > 10_000_000.0) {
+            return Result.failure(IllegalArgumentException("Revisa la descripción y el monto de la cotización."))
+        }
+        val formattedPrice = NumberFormat.getCurrencyInstance(Locale("es", "MX")).format(amount)
+        return sendMessageInternal(
+            order = order,
+            senderRole = SenderRole.TECH,
+            senderName = senderName,
+            type = MessageType.QUOTE,
+            text = cleanDesc,
+            previewText = "Cotización: $formattedPrice - $cleanDesc",
+            quoteAmount = amount,
+            quoteItems = cleanItems.takeIf { it.isNotEmpty() },
+            quoteStatus = QuoteStatus.PENDIENTE.key
+        )
+    }
+
+    suspend fun sendImageMessage(
+        order: ServiceOrder,
+        senderRole: SenderRole,
+        senderName: String,
+        caption: String,
+        base64Image: String
+    ): Result<Unit> {
+        val cleanCaption = caption.trim().ifBlank { "Foto adjunta" }.take(1000)
+        if (base64Image.length > 450_000) {
+            return Result.failure(IllegalArgumentException("La imagen excede el tamaño permitido."))
+        }
+        return sendMessageInternal(
+            order = order,
+            senderRole = senderRole,
+            senderName = senderName,
+            type = MessageType.IMAGE,
+            text = cleanCaption,
+            previewText = "Foto: $cleanCaption",
+            imageData = base64Image
+        )
+    }
+
+    suspend fun updateQuoteStatus(
+        order: ServiceOrder,
+        messageId: String,
+        status: QuoteStatus
+    ): Result<Unit> {
+        val msgRef = db.collection("orders")
+            .document(order.orderCode)
+            .collection("messages")
+            .document(messageId)
+        return try {
+            requireUserId()
+            msgRef.update(mapOf("quoteStatus" to status.key)).await()
+
+            val preview = when (status) {
+                QuoteStatus.APROBADA -> "Cliente aprobó la cotización"
+                QuoteStatus.RECHAZADA -> "Cliente rechazó la cotización"
+                QuoteStatus.PENDIENTE -> "Cotización pendiente"
+            }
+            db.collection("orders").document(order.orderCode).update(
+                mapOf(
+                    "lastMessage" to preview,
+                    "lastMessageSenderRole" to SenderRole.CLIENT.key,
+                    "unreadByTech" to FieldValue.increment(1),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, msgRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun syncMissingClientUidOnMessages(order: ServiceOrder) {
+        val clientUid = order.clientUid ?: return
+        val uid = auth.currentUser?.uid ?: return
+        try {
+            val snapshot = db.collection("orders")
+                .document(order.orderCode)
+                .collection("messages")
+                .whereEqualTo("technicianId", uid)
+                .get()
+                .await()
+            for (doc in snapshot.documents) {
+                if (doc.getString("clientUid").isNullOrBlank()) {
+                    doc.reference.update("clientUid", clientUid).await()
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Best-effort background backfill for pre-claim messages
+        }
+    }
+
+    private suspend fun sendMessageInternal(
+        order: ServiceOrder,
+        senderRole: SenderRole,
+        senderName: String,
+        type: MessageType,
+        text: String,
+        previewText: String,
+        quoteAmount: Double? = null,
+        quoteItems: String? = null,
+        quoteStatus: String? = null,
+        imageData: String? = null
+    ): Result<Unit> {
+        val orderRef = db.collection("orders").document(order.orderCode)
+        val msgRef = orderRef.collection("messages").document()
+        return try {
+            val uid = requireUserId()
+            val safeName = senderName.trim().ifBlank {
+                if (senderRole == SenderRole.TECH) "Técnico" else order.clientName
+            }.take(80)
+
+            val payload = mapOf(
+                "orderId" to order.orderCode,
+                "senderUid" to uid,
+                "senderRole" to senderRole.key,
+                "senderName" to safeName,
+                "type" to type.key,
+                "text" to text,
+                "technicianId" to order.technicianId,
+                "clientUid" to order.clientUid,
+                "quoteAmount" to quoteAmount,
+                "quoteItems" to quoteItems,
+                "quoteStatus" to quoteStatus,
+                "imageData" to imageData,
+                "createdAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+
+            msgRef.set(payload).await()
+
+            val unreadField = if (senderRole == SenderRole.TECH) "unreadByClient" else "unreadByTech"
+            val clearOwnUnreadField = if (senderRole == SenderRole.TECH) "unreadByTech" else "unreadByClient"
+            orderRef.update(
+                mapOf(
+                    "lastMessage" to previewText.take(300),
+                    "lastMessageSenderRole" to senderRole.key,
+                    unreadField to FieldValue.increment(1),
+                    clearOwnUnreadField to 0L,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, msgRef.path)
+            Result.failure(e)
+        }
+    }
+
+    private fun normalizeOrderCode(preferredCode: String?): String? {
+        val trimmed = preferredCode?.trim()?.uppercase()
+        return if (trimmed.isNullOrBlank()) null else trimmed
+    }
+
+    suspend fun generateUniqueOrderCode(): String {
+        val firstDefault = db.collection("orders").document("ORD-101").get().await()
+        if (!firstDefault.exists()) {
+            return "ORD-101"
+        }
+        val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        repeat(8) {
+            val suffix = (1..4).map { chars[Random.nextInt(chars.length)] }.joinToString("")
+            val code = "ORD-$suffix"
+            if (!db.collection("orders").document(code).get().await().exists()) {
+                return code
+            }
+        }
+        return "ORD-${System.currentTimeMillis().toString().takeLast(6)}"
+    }
+
+    companion object {
+        private val ORDER_CODE_REGEX = Regex("^[A-Z0-9\\-]+$")
+    }
+}

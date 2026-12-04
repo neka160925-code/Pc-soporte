@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">TechSoporte</string>
+    <string name="workshop_brand">TechSoporte Lab</string>
+    <string name="workshop_tagline">Centro de Diagnóstico y Soporte en Vivo</string>
+    <string name="auth_title">Conecta tu cuenta</string>
+    <string name="auth_subtitle">Inicia sesión con Google para sincronizar tus órdenes de servicio y mensajes en tiempo real.</string>
+    <string name="auth_google_button">Continuar con Google</string>
+    <string name="role_title">Acceso por Código</string>
+    <string name="role_subtitle">Ingresa la clave maestra del taller o el código de tu orden para abrir tu canal directo.</string>
+    <string name="role_code_label">Código de acceso</string>
+    <string name="role_code_placeholder">Ej. ORD-101 o ADMIN-TECH</string>
+    <string name="role_enter_button">Ingresar al Portal</string>
+    <string name="role_hint_tech">Técnico: clave maestra ADMIN-TECH</string>
+    <string name="role_hint_client">Cliente: código único de orden (ej. ORD-101)</string>
+    <string name="tech_panel_title">Panel del Técnico</string>
+    <string name="tech_new_order_cd">Registrar nueva orden</string>
+    <string name="share_code_title">Compartir código de orden</string>
+    <string name="chat_status_label">Estado del equipo</string>
+    <string name="chat_input_placeholder">Escribe un mensaje...</string>
+    <string name="sign_out">Cerrar sesión</string>
+    <string name="change_code">Cambiar código</string>
+</resources>

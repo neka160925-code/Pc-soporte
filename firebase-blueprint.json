@@ -1,0 +1,198 @@
+{
+  "entities": {
+    "Technician": {
+      "title": "Technician",
+      "description": "Verified technician account authorized via master code.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the technician."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name of the technician."
+        },
+        "verifiedCode": {
+          "type": "string",
+          "description": "Master technician verification code (ADMIN-TECH)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when technician verified access."
+        }
+      },
+      "required": ["userId", "displayName", "verifiedCode", "createdAt"]
+    },
+    "ServiceOrder": {
+      "title": "ServiceOrder",
+      "description": "Computer repair service order with live status, client info, and unread counters.",
+      "type": "object",
+      "properties": {
+        "orderCode": {
+          "type": "string",
+          "description": "Unique access code for the service order (e.g. ORD-101)."
+        },
+        "technicianId": {
+          "type": "string",
+          "description": "Firebase UID of the technician managing the order."
+        },
+        "clientUid": {
+          "type": "string",
+          "description": "Optional Firebase UID of the client who claimed the order via access code."
+        },
+        "clientName": {
+          "type": "string",
+          "description": "Full name of the client."
+        },
+        "deviceModel": {
+          "type": "string",
+          "description": "Computer or device model being serviced."
+        },
+        "issueDescription": {
+          "type": "string",
+          "description": "Initial reported problem or diagnostic summary."
+        },
+        "serviceStatus": {
+          "type": "string",
+          "enum": ["EN_DIAGNOSTICO", "EN_REPARACION", "ESPERANDO_REFACCION", "LISTO_PARA_ENTREGA"],
+          "description": "Current live repair stage of the equipment."
+        },
+        "lastMessage": {
+          "type": "string",
+          "description": "Preview of the most recent message or status update."
+        },
+        "lastMessageSenderRole": {
+          "type": "string",
+          "enum": ["TECH", "CLIENT"],
+          "description": "Role of the last sender."
+        },
+        "unreadByTech": {
+          "type": "integer",
+          "description": "Unread messages counter for the technician."
+        },
+        "unreadByClient": {
+          "type": "integer",
+          "description": "Unread messages counter for the client."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when order was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        }
+      },
+      "required": [
+        "orderCode",
+        "technicianId",
+        "clientName",
+        "deviceModel",
+        "serviceStatus",
+        "lastMessage",
+        "lastMessageSenderRole",
+        "unreadByTech",
+        "unreadByClient",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time support chat message supporting text, highlighted quotes, and compressed photos.",
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "description": "Parent service order code/ID."
+        },
+        "senderUid": {
+          "type": "string",
+          "description": "Firebase UID of the sender."
+        },
+        "senderRole": {
+          "type": "string",
+          "enum": ["TECH", "CLIENT"],
+          "description": "Role of the sender."
+        },
+        "senderName": {
+          "type": "string",
+          "description": "Display name of the sender."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["TEXT", "QUOTE", "IMAGE"],
+          "description": "Message payload type."
+        },
+        "text": {
+          "type": "string",
+          "description": "Text content, quote note, or image caption."
+        },
+        "technicianId": {
+          "type": "string",
+          "description": "Denormalized technician UID from parent order."
+        },
+        "clientUid": {
+          "type": "string",
+          "description": "Optional denormalized client UID from parent order."
+        },
+        "quoteAmount": {
+          "type": "number",
+          "description": "Optional quote total amount for QUOTE messages."
+        },
+        "quoteItems": {
+          "type": "string",
+          "description": "Optional itemized breakdown for QUOTE messages."
+        },
+        "quoteStatus": {
+          "type": "string",
+          "enum": ["PENDIENTE", "APROBADA", "RECHAZADA"],
+          "description": "Approval status of a quote."
+        },
+        "imageData": {
+          "type": "string",
+          "description": "Base64-encoded compressed JPEG image for IMAGE messages."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when message was sent."
+        }
+      },
+      "required": [
+        "orderId",
+        "senderUid",
+        "senderRole",
+        "senderName",
+        "type",
+        "text",
+        "technicianId",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/technicians/{userId}": {
+      "schema": {
+        "$ref": "#/entities/Technician"
+      },
+      "description": "Registered workshop technicians verified with the master access key."
+    },
+    "/orders/{orderId}": {
+      "schema": {
+        "$ref": "#/entities/ServiceOrder"
+      },
+      "description": "Active computer repair service orders keyed by unique order code."
+    },
+    "/orders/{orderId}/messages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/ChatMessage"
+      },
+      "description": "Real-time messages, highlighted quotes, and photo attachments per order."
+    }
+  }
+}

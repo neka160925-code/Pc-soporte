@@ -1,0 +1,279 @@
+const {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds,
+} = require("@firebase/rules-unit-testing");
+const { test, before, after, beforeEach } = require("node:test");
+const fs = require("node:fs");
+
+let testEnv;
+const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
+const TECH_UID = "tech_uid_100";
+const CLIENT_UID = "client_uid_200";
+const OTHER_UID = "intruder_uid_300";
+
+const [emulatorHost, emulatorPortStr] = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085").split(":");
+const emulatorPort = parseInt(emulatorPortStr, 10);
+
+before(async () => {
+  const rules = fs.readFileSync("./firestore.rules", "utf8");
+  testEnv = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    firestore: {
+      rules,
+      host: emulatorHost,
+      port: emulatorPort,
+    },
+  });
+});
+
+after(async () => {
+  if (testEnv) {
+    await testEnv.cleanup();
+  }
+});
+
+beforeEach(async () => {
+  if (testEnv) {
+    await testEnv.clearFirestore();
+  }
+});
+
+test("Unauthenticated users cannot read or write technicians, orders, or messages", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  await assertFails(unauthDb.collection("orders").get());
+  await assertFails(unauthDb.collection("orders").doc("ORD-101").get());
+  await assertFails(
+    unauthDb.collection("technicians").doc(TECH_UID).set({
+      userId: TECH_UID,
+      displayName: "Carlos",
+      verifiedCode: "ADMIN-TECH",
+      createdAt: new Date(Date.now() - 1000),
+    })
+  );
+});
+
+test("Technician verification requires exact ADMIN-TECH code and owner UID", async () => {
+  const techDb = testEnv.authenticatedContext(TECH_UID).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  // Wrong code fails
+  await assertFails(
+    techDb.collection("technicians").doc(TECH_UID).set({
+      userId: TECH_UID,
+      displayName: "Carlos",
+      verifiedCode: "WRONG-CODE",
+      createdAt: now,
+    })
+  );
+
+  // Impersonating another UID fails
+  await assertFails(
+    techDb.collection("technicians").doc(OTHER_UID).set({
+      userId: TECH_UID,
+      displayName: "Carlos",
+      verifiedCode: "ADMIN-TECH",
+      createdAt: now,
+    })
+  );
+
+  // Valid technician registration succeeds
+  await assertSucceeds(
+    techDb.collection("technicians").doc(TECH_UID).set({
+      userId: TECH_UID,
+      displayName: "Carlos Técnico",
+      verifiedCode: "ADMIN-TECH",
+      createdAt: now,
+    })
+  );
+});
+
+test("Technician creates order, client claims order, and status updates are technician-only", async () => {
+  const techDb = testEnv.authenticatedContext(TECH_UID).firestore();
+  const clientDb = testEnv.authenticatedContext(CLIENT_UID).firestore();
+  const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+
+  // Register tech
+  await assertSucceeds(
+    techDb.collection("technicians").doc(TECH_UID).set({
+      userId: TECH_UID,
+      displayName: "Carlos Técnico",
+      verifiedCode: "ADMIN-TECH",
+      createdAt: created,
+    })
+  );
+
+  // Non-technician cannot create an order
+  await assertFails(
+    clientDb.collection("orders").doc("ORD-101").set({
+      orderCode: "ORD-101",
+      technicianId: CLIENT_UID,
+      clientName: "Ana",
+      deviceModel: "Dell XPS 15",
+      serviceStatus: "EN_DIAGNOSTICO",
+      lastMessage: "Orden creada",
+      lastMessageSenderRole: "TECH",
+      unreadByTech: 0,
+      unreadByClient: 1,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Technician creates valid order (NO @DocumentId `id` field)
+  await assertSucceeds(
+    techDb.collection("orders").doc("ORD-101").set({
+      orderCode: "ORD-101",
+      technicianId: TECH_UID,
+      clientName: "Ana García",
+      deviceModel: "MacBook Air M2",
+      issueDescription: "No enciende tras descarga",
+      serviceStatus: "EN_DIAGNOSTICO",
+      lastMessage: "Orden registrada. En revisión.",
+      lastMessageSenderRole: "TECH",
+      unreadByTech: 0,
+      unreadByClient: 0,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Technician filtered list query succeeds; unfiltered list query for non-shop-admin fails
+  await assertSucceeds(techDb.collection("orders").where("technicianId", "==", TECH_UID).get());
+  await assertFails(techDb.collection("orders").get());
+
+  // Client claims unclaimed order by setting clientUid
+  await assertSucceeds(
+    clientDb.collection("orders").doc("ORD-101").update({
+      clientUid: CLIENT_UID,
+      updatedAt: new Date(Date.now() - 5000),
+    })
+  );
+
+  // Third party (OTHER_UID) cannot read or hijack claimed order
+  await assertFails(otherDb.collection("orders").doc("ORD-101").get());
+  await assertFails(
+    otherDb.collection("orders").doc("ORD-101").update({
+      clientUid: OTHER_UID,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Client CANNOT change serviceStatus
+  await assertFails(
+    clientDb.collection("orders").doc("ORD-101").update({
+      serviceStatus: "LISTO_PARA_ENTREGA",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Technician CAN change serviceStatus
+  await assertSucceeds(
+    techDb.collection("orders").doc("ORD-101").update({
+      serviceStatus: "EN_REPARACION",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+});
+
+test("Real-time chat messages: text, quotes, images, and quote approval parity", async () => {
+  const techDb = testEnv.authenticatedContext(TECH_UID).firestore();
+  const clientDb = testEnv.authenticatedContext(CLIENT_UID).firestore();
+  const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("technicians").doc(TECH_UID).set({
+      userId: TECH_UID,
+      displayName: "Carlos Técnico",
+      verifiedCode: "ADMIN-TECH",
+      createdAt: created,
+    });
+    await db.collection("orders").doc("ORD-101").set({
+      orderCode: "ORD-101",
+      technicianId: TECH_UID,
+      clientUid: CLIENT_UID,
+      clientName: "Ana García",
+      deviceModel: "MacBook Air M2",
+      serviceStatus: "EN_DIAGNOSTICO",
+      lastMessage: "Orden creada",
+      lastMessageSenderRole: "TECH",
+      unreadByTech: 0,
+      unreadByClient: 0,
+      createdAt: created,
+      updatedAt: created,
+    });
+  });
+
+  // Technician sends a highlighted quote
+  await assertSucceeds(
+    techDb.collection("orders").doc("ORD-101").collection("messages").doc("msg_1").set({
+      orderId: "ORD-101",
+      senderUid: TECH_UID,
+      senderRole: "TECH",
+      senderName: "Carlos Técnico",
+      type: "QUOTE",
+      text: "Cambio de módulo de carga USB-C y limpieza interna",
+      technicianId: TECH_UID,
+      clientUid: CLIENT_UID,
+      quoteAmount: 1850.0,
+      quoteItems: "Módulo USB-C original + mano de obra",
+      quoteStatus: "PENDIENTE",
+      createdAt: new Date(Date.now() - 5000),
+    })
+  );
+
+  // Client reads messages via scoped query and approves the quote
+  await assertSucceeds(
+    clientDb.collection("orders").doc("ORD-101").collection("messages")
+      .where("clientUid", "==", CLIENT_UID)
+      .get()
+  );
+  await assertSucceeds(
+    clientDb.collection("orders").doc("ORD-101").collection("messages").doc("msg_1").update({
+      quoteStatus: "APROBADA",
+    })
+  );
+
+  // Client sends text reply and updates order chat metadata
+  await assertSucceeds(
+    clientDb.collection("orders").doc("ORD-101").collection("messages").doc("msg_2").set({
+      orderId: "ORD-101",
+      senderUid: CLIENT_UID,
+      senderRole: "CLIENT",
+      senderName: "Ana García",
+      type: "TEXT",
+      text: "Perfecto, adelante con la reparación.",
+      technicianId: TECH_UID,
+      clientUid: CLIENT_UID,
+      createdAt: new Date(Date.now() - 2000),
+    })
+  );
+  await assertSucceeds(
+    clientDb.collection("orders").doc("ORD-101").update({
+      lastMessage: "Perfecto, adelante con la reparación.",
+      lastMessageSenderRole: "CLIENT",
+      unreadByTech: 1,
+      unreadByClient: 0,
+      updatedAt: new Date(Date.now() - 2000),
+    })
+  );
+
+  // Intruder cannot list messages or inject messages
+  await assertFails(otherDb.collection("orders").doc("ORD-101").collection("messages").get());
+  await assertFails(
+    otherDb.collection("orders").doc("ORD-101").collection("messages").doc("msg_3").set({
+      orderId: "ORD-101",
+      senderUid: OTHER_UID,
+      senderRole: "CLIENT",
+      senderName: "Hacker",
+      type: "TEXT",
+      text: "Intrusión",
+      technicianId: TECH_UID,
+      clientUid: OTHER_UID,
+      createdAt: new Date(Date.now() - 1000),
+    })
+  );
+});
