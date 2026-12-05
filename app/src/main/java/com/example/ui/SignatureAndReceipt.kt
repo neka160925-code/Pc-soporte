@@ -41,8 +41,12 @@ import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.PhonelinkSetup
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -50,6 +54,11 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -712,6 +721,309 @@ fun RemoteOrderSignatureCard(
             }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun RemoteSignatureDialog(
+    order: ServiceOrder,
+    isSubmitting: Boolean,
+    onDismiss: () -> Unit,
+    onConfirmSignature: (String) -> Unit
+) {
+    var signatureStrokes by remember(order.orderCode) { mutableStateOf<List<List<Offset>>>(emptyList()) }
+    var signatureCanvasSize by remember(order.orderCode) { mutableStateOf(IntSize.Zero) }
+    val hasStroke = signatureStrokes.isNotEmpty()
+    val priceText = order.finalPrice?.let { formatMxnPrice(it) } ?: "Por definir / En cotización"
+
+    AlertDialog(
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        containerColor = CyberSurface,
+        modifier = Modifier
+            .fillMaxWidth(0.94f)
+            .widthIn(max = 540.dp),
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Draw,
+                        contentDescription = null,
+                        tint = CyberCyan,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Firmar Orden ${order.orderCode}",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Revisa el resumen de recepción de tu equipo y dibuja tu firma con el dedo para autorizar la orden.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Surface(
+                    color = CyberSurfaceElevated,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, CyberBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Equipo: ${order.deviceModel}",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (!order.issueDescription.isNullOrBlank()) {
+                            Text(
+                                text = "Servicio: ${order.issueDescription}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Surface(
+                            color = CyberGreenContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, CyberNeonGreen.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Precio Final",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = priceText,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = CyberNeonGreen
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Checklist de Recepción Física",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = CyberCyan
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ChecklistStatusPill("Incluye cargador", order.hasCharger)
+                        ChecklistStatusPill("Equipo enciende", order.powersOn)
+                        ChecklistStatusPill("Pantalla sin estrelladuras", order.screenIntact)
+                        ChecklistStatusPill("Tornillos completos", order.casingComplete)
+                    }
+                    if (!order.physicalNotes.isNullOrBlank()) {
+                        Text(
+                            text = "Obs. físicas: ${order.physicalNotes}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                SignaturePadCard(
+                    strokes = signatureStrokes,
+                    existingSignatureBase64 = null,
+                    canvasSize = signatureCanvasSize,
+                    onCanvasSizeChanged = { signatureCanvasSize = it },
+                    onAddStroke = { stroke ->
+                        signatureStrokes = signatureStrokes + listOf(stroke)
+                    },
+                    onClearSignature = {
+                        signatureStrokes = emptyList()
+                    }
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val encoded = encodeSignatureStrokesToBase64(
+                        strokes = signatureStrokes,
+                        canvasSize = signatureCanvasSize
+                    )
+                    if (!encoded.isNullOrBlank()) {
+                        onConfirmSignature(encoded)
+                    }
+                },
+                enabled = hasStroke && !isSubmitting,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = CyberNeonGreen,
+                    contentColor = CyberBackground,
+                    disabledContainerColor = CyberSurfaceElevated,
+                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.testTag("client_confirm_sign_button")
+            ) {
+                if (isSubmitting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        color = CyberBackground,
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Guardando...", fontWeight = FontWeight.Bold)
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.Verified,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Confirmar y Firmar Orden", fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isSubmitting
+            ) {
+                Text("Cancelar", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    )
+}
+
+@Composable
+fun ClientOrderSummaryDialog(
+    order: ServiceOrder,
+    onShareOrder: () -> Unit,
+    onShareReceipt: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val priceText = order.finalPrice?.let { formatMxnPrice(it) } ?: "Por definir / En cotización"
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        containerColor = CyberSurface,
+        modifier = Modifier
+            .fillMaxWidth(0.94f)
+            .widthIn(max = 540.dp),
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Verified,
+                    contentDescription = null,
+                    tint = CyberCyan
+                )
+                Text(
+                    text = "Orden ${order.orderCode}",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 500.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    color = CyberSurfaceElevated,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, CyberBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = order.deviceModel,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (!order.issueDescription.isNullOrBlank()) {
+                            Text(
+                                text = "Servicio: ${order.issueDescription}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = "Precio Final: $priceText",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = CyberNeonGreen
+                        )
+                    }
+                }
+
+                ReceptionReceiptBlock(order = order)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onShareReceipt()
+                        },
+                        border = BorderStroke(1.dp, CyberNeonGreen.copy(alpha = 0.7f)),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Recibo", color = CyberNeonGreen, fontWeight = FontWeight.SemiBold)
+                    }
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onShareOrder()
+                        },
+                        border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.7f)),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Compartir", color = CyberCyan, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cerrar", color = CyberCyan)
+            }
+        }
+    )
 }
 
 fun formatSignedDateTime(timestamp: com.google.firebase.Timestamp?): String {

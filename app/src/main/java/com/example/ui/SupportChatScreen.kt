@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -41,7 +42,9 @@ import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -49,6 +52,7 @@ import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.RequestQuote
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -91,7 +95,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.example.R
@@ -106,6 +112,7 @@ import com.example.data.ServiceCatalogItem
 import com.example.data.ServiceOrder
 import com.example.data.ServiceStatus
 import com.example.data.UiState
+import com.example.ui.theme.CyberAmber
 import com.example.ui.theme.CyberBackground
 import com.example.ui.theme.CyberBorder
 import com.example.ui.theme.CyberBorderGlow
@@ -158,6 +165,9 @@ fun SupportChatScreen(
     var messageInput by remember { mutableStateOf("") }
     var showQuoteDialog by remember { mutableStateOf(false) }
     var showEditOrderDialog by remember { mutableStateOf(false) }
+    var showClientSignatureDialog by remember { mutableStateOf(false) }
+    var showClientPaymentDialog by remember { mutableStateOf(false) }
+    var showClientSummaryDialog by remember { mutableStateOf(false) }
     var shareOptionsMode by remember { mutableStateOf<ShareMode?>(null) }
     var pendingImageBase64 by remember { mutableStateOf<String?>(null) }
     var pendingImageBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -282,16 +292,15 @@ fun SupportChatScreen(
     )
 
     val messages = (messagesState as? UiState.Success)?.data.orEmpty()
-    val requiresClientSignature = !isTechSession && order != null && !order.hasClientSignature
 
-    LaunchedEffect(order?.orderCode, requiresClientSignature) {
-        if (requiresClientSignature) {
-            listState.scrollToItem(0)
+    LaunchedEffect(order?.hasClientSignature) {
+        if (order?.hasClientSignature == true) {
+            showClientSignatureDialog = false
         }
     }
 
-    LaunchedEffect(messages.size, requiresClientSignature) {
-        if (!requiresClientSignature && messages.isNotEmpty()) {
+    LaunchedEffect(messages.size, selectedTab) {
+        if (selectedTab == 0 && messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.lastIndex)
         }
     }
@@ -319,20 +328,20 @@ fun SupportChatScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = order?.orderCode ?: orderCode,
-                                style = MaterialTheme.typography.titleLarge.copy(
+                                style = MaterialTheme.typography.titleMedium.copy(
                                     fontFamily = MaterialTheme.typography.labelMedium.fontFamily,
                                     fontWeight = FontWeight.Bold
                                 ),
                                 color = CyberCyan
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = if (isTechSession) {
                                     order?.clientName ?: ""
                                 } else {
-                                    "Soporte Técnico"
+                                    "Soporte"
                                 },
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onBackground,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -350,6 +359,39 @@ fun SupportChatScreen(
                     }
                 },
                 actions = {
+                    if (!isTechSession && order != null && paymentInfo?.hasCompleteBankDetails() == true) {
+                        Surface(
+                            onClick = { showClientPaymentDialog = true },
+                            color = CyberCyanContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.6f)),
+                            modifier = Modifier
+                                .padding(end = 2.dp)
+                                .testTag("top_bar_view_payment_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AccountBalance,
+                                    contentDescription = "Ver Datos de Pago",
+                                    tint = CyberCyan,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Ver Datos de Pago",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = CyberCyan,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                     if (order != null) {
                         IconButton(
                             onClick = {
@@ -587,11 +629,19 @@ fun SupportChatScreen(
                 }
             } else {
                 if (order != null) {
-                    LiveServiceStatusBar(
-                        currentStatus = order.statusEnum,
-                        isTechnician = isTechSession,
-                        onStatusSelected = { newStatus -> onUpdateStatus(order, newStatus) }
-                    )
+                    if (isTechSession) {
+                        LiveServiceStatusBar(
+                            currentStatus = order.statusEnum,
+                            isTechnician = true,
+                            onStatusSelected = { newStatus -> onUpdateStatus(order, newStatus) }
+                        )
+                    } else {
+                        ClientReadOnlyStatusStrip(
+                            order = order,
+                            onOpenOrderSummary = { showClientSummaryDialog = true },
+                            onOpenSignatureModal = { showClientSignatureDialog = true }
+                        )
+                    }
                 }
 
             if (isProcessingImage) {
@@ -656,34 +706,12 @@ fun SupportChatScreen(
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            if (requiresClientSignature && order != null) {
-                                item(key = "remote_client_signature_card") {
-                                    RemoteOrderSignatureCard(
-                                        order = order,
-                                        isSubmitting = isBusyAction,
-                                        onConfirmSignature = { encoded ->
-                                            onConfirmClientSignature(order, encoded)
-                                        }
-                                    )
-                                }
-                                if (paymentInfo != null && paymentInfo.hasCompleteBankDetails()) {
-                                    item(key = "client_payment_info_pending_sig") {
-                                        PaymentTransferCard(
-                                            bankName = paymentInfo.bankName,
-                                            beneficiaryName = paymentInfo.beneficiaryName,
-                                            clabe = paymentInfo.clabe,
-                                            cardNumber = paymentInfo.cardNumber,
-                                            onClabeCopied = onNotifyError,
-                                            modifier = Modifier.testTag("client_payment_transfer_card")
-                                        )
-                                    }
-                                }
-                            } else if (order != null) {
+                            if (isTechSession && order != null) {
                                 item(key = "order_summary_pin") {
                                     OrderPinnedSummaryCard(
                                         order = order,
                                         paymentInfo = paymentInfo,
-                                        isTechSession = isTechSession,
+                                        isTechSession = true,
                                         isBusyAction = isBusyAction,
                                         onShareOrderClick = {
                                             if (paymentInfo?.hasCompleteBankDetails() == true) {
@@ -703,6 +731,28 @@ fun SupportChatScreen(
                                         onClabeCopied = onNotifyError,
                                         onEditOrderClick = { showEditOrderDialog = true }
                                     )
+                                }
+                            } else if (messages.isEmpty()) {
+                                item(key = "client_empty_chat_hint") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillParentMaxWidth()
+                                            .padding(vertical = 36.dp, horizontal = 16.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Surface(
+                                            color = CyberSurface,
+                                            shape = RoundedCornerShape(16.dp),
+                                            border = BorderStroke(1.dp, CyberBorder)
+                                        ) {
+                                            Text(
+                                                text = "Chat en vivo listo. Escribe aquí o adjunta una foto para hablar con tu técnico.",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(16.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
@@ -923,6 +973,202 @@ fun SupportChatScreen(
             }
         }
     }
+
+    if (showClientSignatureDialog && !isTechSession && order != null && !order.hasClientSignature) {
+        RemoteSignatureDialog(
+            order = order,
+            isSubmitting = isBusyAction,
+            onDismiss = { showClientSignatureDialog = false },
+            onConfirmSignature = { encoded ->
+                onConfirmClientSignature(order, encoded)
+            }
+        )
+    }
+
+    if (showClientPaymentDialog && paymentInfo != null && paymentInfo.hasCompleteBankDetails()) {
+        AlertDialog(
+            onDismissRequest = { showClientPaymentDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            containerColor = CyberSurface,
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 520.dp),
+            title = null,
+            text = {
+                PaymentTransferCard(
+                    bankName = paymentInfo.bankName,
+                    beneficiaryName = paymentInfo.beneficiaryName,
+                    clabe = paymentInfo.clabe,
+                    cardNumber = paymentInfo.cardNumber,
+                    onClabeCopied = onNotifyError,
+                    modifier = Modifier.testTag("client_payment_dialog_card")
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showClientPaymentDialog = false },
+                    modifier = Modifier.testTag("client_payment_dialog_close")
+                ) {
+                    Text("Cerrar", color = CyberCyan)
+                }
+            }
+        )
+    }
+
+    if (showClientSummaryDialog && !isTechSession && order != null) {
+        ClientOrderSummaryDialog(
+            order = order,
+            onShareOrder = {
+                if (paymentInfo?.hasCompleteBankDetails() == true) {
+                    shareOptionsMode = ShareMode.TEXT_SUMMARY
+                } else {
+                    shareFullOrderSummary(context = context, order = order)
+                }
+            },
+            onShareReceipt = {
+                if (paymentInfo?.hasCompleteBankDetails() == true) {
+                    shareOptionsMode = ShareMode.VISUAL_RECEIPT
+                } else {
+                    shareVisualOrderReceipt(context = context, order = order)
+                }
+            },
+            onDismiss = { showClientSummaryDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun ClientReadOnlyStatusStrip(
+    order: ServiceOrder,
+    onOpenOrderSummary: () -> Unit,
+    onOpenSignatureModal: () -> Unit
+) {
+    Surface(
+        color = CyberSurface,
+        border = BorderStroke(1.dp, CyberBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        color = CyberNeonGreen,
+                        shape = CircleShape,
+                        modifier = Modifier.size(8.dp)
+                    ) {}
+                    ServiceStatusBadge(
+                        status = order.statusEnum,
+                        modifier = Modifier.testTag("client_readonly_status_badge")
+                    )
+                    if (order.finalPrice != null) {
+                        Text(
+                            text = formatMxnPrice(order.finalPrice),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = CyberNeonGreen,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = onOpenOrderSummary,
+                    modifier = Modifier.testTag("client_open_summary_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Info,
+                        contentDescription = "Ver resumen de la orden",
+                        tint = CyberCyan,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            if (!order.hasClientSignature) {
+                Button(
+                    onClick = onOpenSignatureModal,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CyberCyanContainer,
+                        contentColor = CyberCyan
+                    ),
+                    border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.75f)),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("open_client_signature_dialog_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Draw,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "✍️ Firmar Orden de Conformidad",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else {
+                Surface(
+                    onClick = onOpenOrderSummary,
+                    color = CyberGreenContainer.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, CyberNeonGreen.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("client_signed_stamp_chip")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Verified,
+                                contentDescription = null,
+                                tint = CyberNeonGreen,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "✅ Orden Firmada · ${formatSignedDateTime(order.signedAt ?: order.updatedAt ?: order.createdAt)}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = CyberNeonGreen,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            text = "Ver ficha",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CyberCyan
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -1093,17 +1339,6 @@ private fun OrderPinnedSummaryCard(
                     }
                 }
             }
-        }
-
-        if (!isTechSession && paymentInfo != null && paymentInfo.hasCompleteBankDetails()) {
-            PaymentTransferCard(
-                bankName = paymentInfo.bankName,
-                beneficiaryName = paymentInfo.beneficiaryName,
-                clabe = paymentInfo.clabe,
-                cardNumber = paymentInfo.cardNumber,
-                onClabeCopied = onClabeCopied,
-                modifier = Modifier.testTag("client_payment_transfer_card")
-            )
         }
     }
 }
