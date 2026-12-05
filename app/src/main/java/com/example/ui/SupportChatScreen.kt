@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -76,6 +77,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -162,10 +164,10 @@ fun SupportChatScreen(
     var pendingImageCaption by remember { mutableStateOf("") }
     var isProcessingImage by remember { mutableStateOf(false) }
     var expandedImageBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
 
     fun handleSelectedImageUri(uri: Uri) {
-        val currentOrder = order ?: return
         scope.launch {
             isProcessingImage = true
             val result = ImageCompression.compressUriToBase64(context, uri)
@@ -180,9 +182,29 @@ fun SupportChatScreen(
                     onNotifyError(err.localizedMessage ?: "No se pudo procesar la foto.")
                 }
             )
-            // Keep reference clean if order changed
-            @Suppress("UNUSED_EXPRESSION")
-            currentOrder
+        }
+    }
+
+    fun handleCapturedCameraPhoto(cameraFilePath: String?, uriString: String?) {
+        val file = cameraFilePath?.let { java.io.File(it) }
+        if (file != null && file.exists() && file.length() > 0L) {
+            scope.launch {
+                isProcessingImage = true
+                val result = ImageCompression.compressCameraFileToBase64(file)
+                isProcessingImage = false
+                result.fold(
+                    onSuccess = { encoded ->
+                        pendingImageBase64 = encoded
+                        pendingImageBitmap = ImageCompression.decodeBase64ToImageBitmap(encoded)
+                        pendingImageCaption = ""
+                    },
+                    onFailure = { err ->
+                        onNotifyError(err.localizedMessage ?: "No se pudo procesar la foto de la cámara.")
+                    }
+                )
+            }
+        } else {
+            uriString?.let { Uri.parse(it) }?.let { handleSelectedImageUri(it) }
         }
     }
 
@@ -191,15 +213,46 @@ fun SupportChatScreen(
         onResult = { uri -> if (uri != null) handleSelectedImageUri(uri) }
     )
 
+    val fallbackGalleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+        onResult = { uri -> if (uri != null) handleSelectedImageUri(uri) }
+    )
+
     val takePictureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture(),
         onResult = { success ->
-            val capturedUri = pendingCameraUri
-            if (success && capturedUri != null) {
-                handleSelectedImageUri(capturedUri)
+            val capturedPath = pendingCameraPath
+            val capturedUri = pendingCameraUriString
+            val fileExists = capturedPath?.let { java.io.File(it).length() > 0L } == true
+            if (success || fileExists) {
+                handleCapturedCameraPhoto(capturedPath, capturedUri)
+            } else {
+                capturedPath?.let { java.io.File(it).delete() }
             }
+            pendingCameraPath = null
+            pendingCameraUriString = null
         }
     )
+
+    fun launchGalleryPicker() {
+        try {
+            photoPickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        } catch (_: ActivityNotFoundException) {
+            try {
+                fallbackGalleryLauncher.launch("image/*")
+            } catch (_: Exception) {
+                onNotifyError("No se encontró una aplicación de galería en este dispositivo.")
+            }
+        } catch (_: Exception) {
+            try {
+                fallbackGalleryLauncher.launch("image/*")
+            } catch (_: Exception) {
+                onNotifyError("No se pudo abrir el selector de galería.")
+            }
+        }
+    }
 
     fun launchCameraCapture() {
         try {
@@ -209,7 +262,8 @@ fun SupportChatScreen(
                 "${context.packageName}.fileprovider",
                 file
             )
-            pendingCameraUri = uri
+            pendingCameraPath = file.absolutePath
+            pendingCameraUriString = uri.toString()
             takePictureLauncher.launch(uri)
         } catch (e: Exception) {
             onNotifyError("No se pudo abrir la cámara en este dispositivo.")
@@ -367,11 +421,7 @@ fun SupportChatScreen(
                     }
 
                     IconButton(
-                        onClick = {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
+                        onClick = { launchGalleryPicker() },
                         enabled = order != null && !isProcessingImage,
                         modifier = Modifier.testTag("chat_gallery_button")
                     ) {
