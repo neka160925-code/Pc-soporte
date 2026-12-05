@@ -185,6 +185,22 @@
           "type": "string",
           "description": "Base64-encoded compressed JPEG image for IMAGE messages."
         },
+        "paymentBank": {
+          "type": "string",
+          "description": "Optional bank name snapshot for PAYMENT messages."
+        },
+        "paymentBeneficiary": {
+          "type": "string",
+          "description": "Optional beneficiary name snapshot for PAYMENT messages."
+        },
+        "paymentClabe": {
+          "type": "string",
+          "description": "Optional 18-digit CLABE snapshot for PAYMENT messages."
+        },
+        "paymentCard": {
+          "type": "string",
+          "description": "Optional card number snapshot for PAYMENT messages."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -228,6 +244,27 @@
         "sortOrder",
         "updatedAt"
       ]
+    },
+    "PaymentInfo": {
+      "title": "PaymentInfo",
+      "description": "Workshop bank transfer details configured by verified technicians.",
+      "type": "object",
+      "properties": {
+        "bankName": { "type": "string" },
+        "beneficiaryName": { "type": "string" },
+        "clabe": { "type": "string" },
+        "cardNumber": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "bankName",
+        "beneficiaryName",
+        "clabe",
+        "cardNumber",
+        "updatedBy",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -247,13 +284,19 @@
       "schema": {
         "$ref": "#/entities/ChatMessage"
       },
-      "description": "Real-time messages, highlighted quotes, and photo attachments per order."
+      "description": "Real-time messages, highlighted quotes, payment cards, and photo attachments per order."
     },
     "/services/{serviceId}": {
       "schema": {
         "$ref": "#/entities/ServiceCatalogItem"
       },
       "description": "Configurable computer repair services catalog with MXN prices."
+    },
+    "/settings/{settingId}": {
+      "schema": {
+        "$ref": "#/entities/PaymentInfo"
+      },
+      "description": "Workshop global configuration documents such as settings/payment_info."
     }
   }
 }

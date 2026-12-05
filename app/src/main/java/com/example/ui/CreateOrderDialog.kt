@@ -35,6 +35,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,6 +54,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.PaymentInfo
 import com.example.data.ReceptionChecklist
 import com.example.data.ServiceOrder
 import com.example.ui.theme.CyberBackground
@@ -365,12 +368,16 @@ fun CreateOrderDialog(
 @Composable
 fun OrderCreatedShareDialog(
     order: ServiceOrder,
-    onShare: () -> Unit,
-    onShareReceipt: () -> Unit,
+    paymentInfo: PaymentInfo? = null,
+    onShare: (includePaymentInfo: Boolean) -> Unit,
+    onShareReceipt: (includePaymentInfo: Boolean) -> Unit,
     onCopy: () -> Unit,
     onOpenChat: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val hasPaymentInfo = paymentInfo?.hasCompleteBankDetails() == true
+    var includePaymentInfo by remember(hasPaymentInfo) { mutableStateOf(hasPaymentInfo) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = CyberSurface,
@@ -434,8 +441,46 @@ fun OrderCreatedShareDialog(
 
                 ReceptionReceiptBlock(order = order)
 
+                if (hasPaymentInfo) {
+                    Surface(
+                        color = CyberSurfaceElevated,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, CyberBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Incluir datos de transferencia",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = paymentInfo?.bankName.orEmpty(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CyberCyan
+                                )
+                            }
+                            Switch(
+                                checked = includePaymentInfo,
+                                onCheckedChange = { includePaymentInfo = it },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = CyberBackground,
+                                    checkedTrackColor = CyberNeonGreen
+                                )
+                            )
+                        }
+                    }
+                }
+
                 OutlinedButton(
-                    onClick = onShareReceipt,
+                    onClick = { onShareReceipt(includePaymentInfo) },
                     border = BorderStroke(1.dp, CyberNeonGreen.copy(alpha = 0.8f)),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier
@@ -461,7 +506,7 @@ fun OrderCreatedShareDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedButton(
-                        onClick = onShare,
+                        onClick = { onShare(includePaymentInfo) },
                         border = BorderStroke(1.dp, CyberCyan),
                         modifier = Modifier
                             .weight(1f)

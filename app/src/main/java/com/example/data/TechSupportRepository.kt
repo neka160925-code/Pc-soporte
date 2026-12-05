@@ -479,6 +479,32 @@ class TechSupportRepository(
         )
     }
 
+    suspend fun sendPaymentInfoMessage(
+        order: ServiceOrder,
+        senderName: String,
+        paymentInfo: PaymentInfo
+    ): Result<Unit> {
+        val cleanBank = paymentInfo.bankName.trim().take(60)
+        val cleanBeneficiary = paymentInfo.beneficiaryName.trim().take(80)
+        val cleanClabe = paymentInfo.clabe.filter { it.isDigit() }.take(18)
+        val cleanCard = paymentInfo.cardNumber.trim().take(24)
+        if (cleanBank.isEmpty() || cleanBeneficiary.isEmpty() || (cleanClabe.length != 18 && cleanCard.length < 4)) {
+            return Result.failure(IllegalStateException("Configura primero los datos bancarios en el Panel del Técnico."))
+        }
+        return sendMessageInternal(
+            order = order,
+            senderRole = SenderRole.TECH,
+            senderName = senderName,
+            type = MessageType.PAYMENT,
+            text = "Datos para transferencia bancaria ($cleanBank)",
+            previewText = "Datos de pago enviados ($cleanBank)",
+            paymentBank = cleanBank,
+            paymentBeneficiary = cleanBeneficiary,
+            paymentClabe = cleanClabe.takeIf { it.isNotEmpty() },
+            paymentCard = cleanCard.takeIf { it.isNotEmpty() }
+        )
+    }
+
     suspend fun updateQuoteStatus(
         order: ServiceOrder,
         messageId: String,
@@ -546,7 +572,11 @@ class TechSupportRepository(
         quoteAmount: Double? = null,
         quoteItems: String? = null,
         quoteStatus: String? = null,
-        imageData: String? = null
+        imageData: String? = null,
+        paymentBank: String? = null,
+        paymentBeneficiary: String? = null,
+        paymentClabe: String? = null,
+        paymentCard: String? = null
     ): Result<Unit> {
         val orderRef = db.collection("orders").document(order.orderCode)
         val msgRef = orderRef.collection("messages").document()
@@ -569,6 +599,10 @@ class TechSupportRepository(
                 "quoteItems" to quoteItems,
                 "quoteStatus" to quoteStatus,
                 "imageData" to imageData,
+                "paymentBank" to paymentBank,
+                "paymentBeneficiary" to paymentBeneficiary,
+                "paymentClabe" to paymentClabe,
+                "paymentCard" to paymentCard,
                 "createdAt" to FieldValue.serverTimestamp()
             ).filterValues { it != null }
 
@@ -711,6 +745,73 @@ class TechSupportRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    fun observePaymentInfo(currentUserId: String): Flow<PaymentInfo?> = flow {
+        require(currentUserId.isNotBlank()) { "Usuario no autenticado." }
+        val docRef = db.collection("settings").document("payment_info")
+        emitAll(
+            docRef.snapshots()
+                .map { snapshot ->
+                    if (!snapshot.exists()) null
+                    else snapshot.toObject(
+                        PaymentInfo::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == currentUserId) {
+                        handleFirestoreError(exceptionToLog, OperationType.GET, docRef.path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun savePaymentInfo(
+        bankName: String,
+        beneficiaryName: String,
+        clabe: String,
+        cardNumber: String
+    ): Result<Unit> {
+        val docRef = db.collection("settings").document("payment_info")
+        return try {
+            val uid = requireUserId()
+            val cleanBank = bankName.trim().take(60)
+            val cleanBeneficiary = beneficiaryName.trim().take(80)
+            val cleanClabe = clabe.filter { it.isDigit() }.take(18)
+            val cleanCard = cardNumber.filter { it.isDigit() || it == ' ' }.trim().take(24)
+
+            require(cleanBank.isNotEmpty()) { "Ingresa el nombre del banco." }
+            require(cleanBeneficiary.isNotEmpty()) { "Ingresa el nombre del beneficiario." }
+            require(cleanClabe.isEmpty() || cleanClabe.length == 18) {
+                "La CLABE interbancaria debe tener exactamente 18 dígitos."
+            }
+            require(cleanClabe.length == 18 || cleanCard.length >= 4) {
+                "Captura la CLABE (18 dígitos) o el número de tarjeta."
+            }
+
+            val payload = mapOf(
+                "bankName" to cleanBank,
+                "beneficiaryName" to cleanBeneficiary,
+                "clabe" to cleanClabe,
+                "cardNumber" to cleanCard,
+                "updatedBy" to uid,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docRef.path)
             Result.failure(e)
         }
     }

@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.example.data.ImageCompression
+import com.example.data.PaymentInfo
 import com.example.data.ServiceOrder
 import com.example.ui.theme.CyberAmber
 import com.example.ui.theme.CyberAmberContainer
@@ -546,10 +547,13 @@ fun encodeSignatureStrokesToBase64(
 
 fun shareVisualOrderReceipt(
     context: Context,
-    order: ServiceOrder
+    order: ServiceOrder,
+    paymentInfo: PaymentInfo? = null,
+    includePaymentInfo: Boolean = false
 ) {
+    val showPaymentSection = includePaymentInfo && paymentInfo != null && paymentInfo.hasCompleteBankDetails()
     val width = 1080
-    val height = 1480
+    val height = if (showPaymentSection) 1740 else 1480
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = AndroidCanvas(bitmap)
 
@@ -712,12 +716,41 @@ fun shareVisualOrderReceipt(
         canvas.drawText("Sin firma registrada", 84f, 1230f, labelPaint)
     }
 
+    // Payment Transfer Box (optional)
+    if (showPaymentSection && paymentInfo != null) {
+        val payRect = RectF(48f, 1390f, width - 48f, 1640f)
+        canvas.drawRoundRect(payRect, 28f, 28f, cardPaint)
+        val greenBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = greenColor
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+        }
+        canvas.drawRoundRect(payRect, 28f, 28f, greenBorderPaint)
+        canvas.drawText("DATOS BANCARIOS PARA TRANSFERENCIA", 84f, 1444f, subtitlePaint)
+        val monoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = greenColor
+            textSize = 32f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        }
+        val infoPaint = Paint(valuePaint).apply { textSize = 27f; typeface = Typeface.DEFAULT }
+        canvas.drawText("Banco: ${paymentInfo.bankName.take(36)}", 84f, 1492f, infoPaint)
+        canvas.drawText("Beneficiario: ${paymentInfo.beneficiaryName.take(40)}", 84f, 1532f, infoPaint)
+        var py = 1578f
+        if (paymentInfo.clabe.isNotBlank()) {
+            canvas.drawText("CLABE: ${paymentInfo.clabe}", 84f, py, monoPaint)
+            py += 40f
+        }
+        if (paymentInfo.cardNumber.isNotBlank()) {
+            canvas.drawText("Tarjeta: ${paymentInfo.cardNumber}", 84f, py, infoPaint)
+        }
+    }
+
     // Footer
     val footerPaint = Paint(labelPaint).apply { textAlign = Paint.Align.CENTER; textSize = 24f }
     canvas.drawText(
         "Seguimiento en vivo: ${buildAppDownloadUrl(context)}",
         width / 2f,
-        1428f,
+        if (showPaymentSection) 1696f else 1428f,
         footerPaint
     )
 

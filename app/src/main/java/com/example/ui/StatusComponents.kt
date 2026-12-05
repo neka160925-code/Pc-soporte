@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.PaymentInfo
 import com.example.data.ServiceOrder
 import com.example.data.ServiceStatus
 import java.text.NumberFormat
@@ -246,7 +247,9 @@ fun buildAppDownloadUrl(context: Context): String {
 
 fun shareFullOrderSummary(
     context: Context,
-    order: ServiceOrder
+    order: ServiceOrder,
+    paymentInfo: PaymentInfo? = null,
+    includePaymentInfo: Boolean = false
 ) {
     val serviceDetails = order.issueDescription?.trim()?.takeIf { it.isNotBlank() }
         ?: "Revisión y diagnóstico general"
@@ -275,6 +278,18 @@ fun shareFullOrderSummary(
         }
         if (!order.clientSignatureData.isNullOrBlank()) {
             appendLine("Firma digital del cliente: Registrada")
+        }
+        if (includePaymentInfo && paymentInfo != null && paymentInfo.hasCompleteBankDetails()) {
+            appendLine()
+            appendLine("Datos para Transferencia Bancaria:")
+            appendLine("Banco: ${paymentInfo.bankName}")
+            appendLine("Beneficiario: ${paymentInfo.beneficiaryName}")
+            if (paymentInfo.clabe.isNotBlank()) {
+                appendLine("CLABE: ${paymentInfo.clabe}")
+            }
+            if (paymentInfo.cardNumber.isNotBlank()) {
+                appendLine("Tarjeta: ${paymentInfo.cardNumber}")
+            }
         }
         appendLine()
         appendLine("Descarga la app TechSoporte para seguir tu orden en vivo:")

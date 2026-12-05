@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AccessPreferences
 import com.example.data.ChatMessage
+import com.example.data.PaymentInfo
 import com.example.data.QuoteStatus
 import com.example.data.ReceptionChecklist
 import com.example.data.SenderRole
@@ -14,6 +15,7 @@ import com.example.data.ServiceStatus
 import com.example.data.TECH_MASTER_CODE
 import com.example.data.TechSupportRepository
 import com.example.data.UiState
+import com.example.notifications.RealtimeNotificationMonitor
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -78,6 +80,8 @@ class TechSupportViewModel(
     private val isTechModeEnabled = MutableStateFlow(false)
     private val activeChatTarget = MutableStateFlow<ChatTarget?>(null)
     private var lastSyncedClientUidForOrder: String? = null
+    @Volatile
+    private var hasHandledNotificationNavigation = false
 
     val ordersState: StateFlow<UiState<List<ServiceOrder>>> = isTechModeEnabled
         .flatMapLatest { enabled ->
@@ -180,14 +184,44 @@ class TechSupportViewModel(
         initialValue = UiState.Loading
     )
 
+    val paymentInfo: StateFlow<PaymentInfo?> = repository.observePaymentInfo(currentUserId)
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            Log.w(TAG, "Error observing payment info", firestoreError ?: error)
+            emit(null)
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = null
+        )
+
     init {
         restoreSavedAccessCode()
         observeActiveOrderSync()
+        observeActiveChatForNotifications()
+    }
+
+    private fun observeActiveChatForNotifications() {
+        viewModelScope.launch {
+            activeChatTarget.collect { target ->
+                RealtimeNotificationMonitor.setActiveChatOrder(target?.orderCode)
+            }
+        }
+    }
+
+    override fun onCleared() {
+        RealtimeNotificationMonitor.setActiveChatOrder(null)
+        super.onCleared()
     }
 
     private fun restoreSavedAccessCode() {
         viewModelScope.launch {
             val savedCode = accessPreferences.savedAccessCode.firstOrNull()
+            if (hasHandledNotificationNavigation) return@launch
             if (savedCode.isNullOrBlank()) {
                 _route.value = PortalRoute.RoleAccess
             } else {
@@ -317,6 +351,35 @@ class TechSupportViewModel(
         _route.value = PortalRoute.SupportChat(orderCode, isTechSession = true)
         viewModelScope.launch {
             repository.markOrderAsRead(orderCode, isTechRole = true)
+        }
+    }
+
+    fun openOrderFromNotification(orderCode: String, isTechSession: Boolean) {
+        val normalized = orderCode.trim().uppercase()
+        if (normalized.isEmpty()) return
+        hasHandledNotificationNavigation = true
+        viewModelScope.launch {
+            if (isTechSession) {
+                repository.verifyTechnicianAccess(currentUserName)
+                isTechModeEnabled.value = true
+                activeChatTarget.value = ChatTarget(normalized, isTechSession = true)
+                _route.value = PortalRoute.SupportChat(normalized, isTechSession = true)
+                repository.markOrderAsRead(normalized, isTechRole = true)
+            } else {
+                val result = repository.openOrderByCode(normalized, currentUserEmail)
+                result.fold(
+                    onSuccess = { order ->
+                        accessPreferences.saveAccessCode(order.orderCode)
+                        isTechModeEnabled.value = false
+                        activeChatTarget.value = ChatTarget(order.orderCode, isTechSession = false)
+                        _route.value = PortalRoute.SupportChat(order.orderCode, isTechSession = false)
+                        repository.markOrderAsRead(order.orderCode, isTechRole = false)
+                    },
+                    onFailure = { error ->
+                        _uiMessages.tryEmit(error.localizedMessage ?: "No se pudo abrir la orden $normalized.")
+                    }
+                )
+            }
         }
     }
 
@@ -518,6 +581,54 @@ class TechSupportViewModel(
             val result = repository.updateQuoteStatus(order, messageId, status)
             result.onFailure { error ->
                 _uiMessages.tryEmit(error.localizedMessage ?: "No se pudo actualizar la cotización.")
+            }
+        }
+    }
+
+    fun savePaymentInfo(
+        bankName: String,
+        beneficiaryName: String,
+        clabe: String,
+        cardNumber: String,
+        onSaved: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusyAction.value = true
+            val result = repository.savePaymentInfo(
+                bankName = bankName,
+                beneficiaryName = beneficiaryName,
+                clabe = clabe,
+                cardNumber = cardNumber
+            )
+            _isBusyAction.value = false
+            result.fold(
+                onSuccess = {
+                    _uiMessages.tryEmit("Datos bancarios guardados.")
+                    onSaved()
+                },
+                onFailure = { error ->
+                    _uiMessages.tryEmit(error.localizedMessage ?: "No se pudieron guardar los datos bancarios.")
+                }
+            )
+        }
+    }
+
+    fun sendPaymentInfoToChat(order: ServiceOrder) {
+        val currentInfo = paymentInfo.value
+        if (currentInfo == null || !currentInfo.hasCompleteBankDetails()) {
+            _uiMessages.tryEmit("Configura primero los Datos de Pago en el Panel del Técnico.")
+            return
+        }
+        viewModelScope.launch {
+            _isBusyAction.value = true
+            val result = repository.sendPaymentInfoMessage(
+                order = order,
+                senderName = currentUserName,
+                paymentInfo = currentInfo
+            )
+            _isBusyAction.value = false
+            result.onFailure { error ->
+                _uiMessages.tryEmit(error.localizedMessage ?: "No se pudieron enviar los datos de pago.")
             }
         }
     }

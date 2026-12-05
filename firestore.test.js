@@ -345,3 +345,115 @@ test("Service catalog: authenticated users can read, only technicians can create
   // Signed-in client can read catalog
   await assertSucceeds(clientDb.collection("services").get());
 });
+
+test("Payment info settings: only technicians can write valid 18-digit CLABE, signed-in clients can read, PAYMENT chat cards are tech-only", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const techDb = testEnv.authenticatedContext(TECH_UID).firestore();
+  const clientDb = testEnv.authenticatedContext(CLIENT_UID).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("technicians").doc(TECH_UID).set({
+      userId: TECH_UID,
+      displayName: "Carlos Técnico",
+      verifiedCode: "SoporteGL",
+      createdAt: now,
+    });
+    await db.collection("orders").doc("ORD-101").set({
+      orderCode: "ORD-101",
+      technicianId: TECH_UID,
+      clientUid: CLIENT_UID,
+      clientName: "Ana García",
+      deviceModel: "MacBook Air M2",
+      serviceStatus: "LISTO_PARA_ENTREGA",
+      lastMessage: "Equipo listo",
+      lastMessageSenderRole: "TECH",
+      unreadByTech: 0,
+      unreadByClient: 0,
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  // Unauthenticated read fails
+  await assertFails(unauthDb.collection("settings").doc("payment_info").get());
+
+  // Client cannot write payment_info
+  await assertFails(
+    clientDb.collection("settings").doc("payment_info").set({
+      bankName: "BBVA",
+      beneficiaryName: "Ana",
+      clabe: "012180001234567890",
+      cardNumber: "4152313456789012",
+      updatedBy: CLIENT_UID,
+      updatedAt: now,
+    })
+  );
+
+  // Invalid CLABE (not 18 digits) fails even for technician
+  await assertFails(
+    techDb.collection("settings").doc("payment_info").set({
+      bankName: "BBVA",
+      beneficiaryName: "TechSoporte Lab",
+      clabe: "12345",
+      cardNumber: "4152313456789012",
+      updatedBy: TECH_UID,
+      updatedAt: now,
+    })
+  );
+
+  // Technician writes valid settings/payment_info
+  await assertSucceeds(
+    techDb.collection("settings").doc("payment_info").set({
+      bankName: "BBVA",
+      beneficiaryName: "TechSoporte Lab SA",
+      clabe: "012180001234567890",
+      cardNumber: "4152313456789012",
+      updatedBy: TECH_UID,
+      updatedAt: now,
+    })
+  );
+
+  // Signed-in client can get settings/payment_info (but not list settings)
+  await assertSucceeds(clientDb.collection("settings").doc("payment_info").get());
+  await assertFails(clientDb.collection("settings").get());
+
+  // Technician can send PAYMENT chat card; client cannot spoof PAYMENT chat card
+  await assertSucceeds(
+    techDb.collection("orders").doc("ORD-101").collection("messages").doc("msg_pay").set({
+      orderId: "ORD-101",
+      senderUid: TECH_UID,
+      senderRole: "TECH",
+      senderName: "Carlos Técnico",
+      type: "PAYMENT",
+      text: "Datos para transferencia bancaria (BBVA)",
+      technicianId: TECH_UID,
+      clientUid: CLIENT_UID,
+      paymentBank: "BBVA",
+      paymentBeneficiary: "TechSoporte Lab SA",
+      paymentClabe: "012180001234567890",
+      paymentCard: "4152313456789012",
+      createdAt: now,
+    })
+  );
+
+  await assertFails(
+    clientDb.collection("orders").doc("ORD-101").collection("messages").doc("msg_pay_bad").set({
+      orderId: "ORD-101",
+      senderUid: CLIENT_UID,
+      senderRole: "CLIENT",
+      senderName: "Ana",
+      type: "PAYMENT",
+      text: "Fake payment info",
+      technicianId: TECH_UID,
+      clientUid: CLIENT_UID,
+      paymentBank: "Fake",
+      paymentBeneficiary: "Fake",
+      paymentClabe: "012180001234567890",
+      paymentCard: "4152313456789012",
+      createdAt: now,
+    })
+  );
+});
+

@@ -1,11 +1,15 @@
 package com.example
 
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -41,6 +45,8 @@ import com.example.data.AccessPreferences
 import com.example.data.GitHubReleaseChecker
 import com.example.data.GitHubReleaseInfo
 import com.example.data.TechSupportRepository
+import com.example.notifications.NotificationHelper
+import com.example.notifications.RealtimeNotificationMonitor
 import com.example.ui.AuthScreen
 import com.example.ui.PortalRoute
 import com.example.ui.RoleAccessScreen
@@ -55,24 +61,59 @@ import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 
+private data class NotificationNavRequest(
+    val orderCode: String,
+    val isTechSession: Boolean
+)
+
 class MainActivity : ComponentActivity() {
+    private val pendingNotificationNav = MutableStateFlow<NotificationNavRequest?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         FirebaseApp.initializeApp(this)
+        NotificationHelper.ensureChannel(this)
+        RealtimeNotificationMonitor.start(this)
+        extractNotificationIntent(intent)
         enableEdgeToEdge()
         setContent {
             TechSoporteTheme {
-                AppContent()
+                val navRequest by pendingNotificationNav.collectAsStateWithLifecycle()
+                AppContent(
+                    pendingNavRequest = navRequest,
+                    onConsumeNavRequest = { pendingNotificationNav.value = null }
+                )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractNotificationIntent(intent)
+    }
+
+    private fun extractNotificationIntent(intent: Intent?) {
+        val code = intent?.getStringExtra(NotificationHelper.EXTRA_NAV_ORDER_CODE)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: return
+        val isTech = intent.getBooleanExtra(NotificationHelper.EXTRA_NAV_IS_TECH, false)
+        pendingNotificationNav.value = NotificationNavRequest(orderCode = code, isTechSession = isTech)
+        intent.removeExtra(NotificationHelper.EXTRA_NAV_ORDER_CODE)
+        intent.removeExtra(NotificationHelper.EXTRA_NAV_IS_TECH)
     }
 }
 
 @Composable
-fun AppContent() {
+private fun AppContent(
+    pendingNavRequest: NotificationNavRequest?,
+    onConsumeNavRequest: () -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
@@ -81,6 +122,20 @@ fun AppContent() {
         .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
     var autoSignInChecked by remember { mutableStateOf(Firebase.auth.currentUser != null) }
     var availableRelease by remember { mutableStateOf<GitHubReleaseInfo?>(null) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { /* Permission handled gracefully whether granted or denied */ }
+    )
+
+    LaunchedEffect(Unit) {
+        NotificationHelper.ensureChannel(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !NotificationHelper.hasNotificationPermission(context)
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     LaunchedEffect(Unit) {
         if (Firebase.auth.currentUser == null) {
@@ -121,7 +176,9 @@ fun AppContent() {
                 currentUserId = uid,
                 currentUserEmail = user.email,
                 currentUserName = user.displayName ?: user.email?.substringBefore("@") ?: "Usuario",
-                credentialManager = credentialManager
+                credentialManager = credentialManager,
+                pendingNavRequest = pendingNavRequest,
+                onConsumeNavRequest = onConsumeNavRequest
             )
         }
     }
@@ -147,7 +204,9 @@ private fun AuthenticatedPortal(
     currentUserId: String,
     currentUserEmail: String?,
     currentUserName: String,
-    credentialManager: CredentialManager
+    credentialManager: CredentialManager,
+    pendingNavRequest: NotificationNavRequest?,
+    onConsumeNavRequest: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -172,12 +231,19 @@ private fun AuthenticatedPortal(
         }
     )
 
+    LaunchedEffect(pendingNavRequest, viewModel) {
+        val nav = pendingNavRequest ?: return@LaunchedEffect
+        viewModel.openOrderFromNotification(nav.orderCode, nav.isTechSession)
+        onConsumeNavRequest()
+    }
+
     val route by viewModel.route.collectAsStateWithLifecycle()
     val accessError by viewModel.accessError.collectAsStateWithLifecycle()
     val isVerifyingAccess by viewModel.isVerifyingAccess.collectAsStateWithLifecycle()
     val isBusyAction by viewModel.isBusyAction.collectAsStateWithLifecycle()
     val ordersState by viewModel.ordersState.collectAsStateWithLifecycle()
     val catalogState by viewModel.catalogState.collectAsStateWithLifecycle()
+    val paymentInfo by viewModel.paymentInfo.collectAsStateWithLifecycle()
     val statusFilter by viewModel.statusFilter.collectAsStateWithLifecycle()
     val newlyCreatedOrder by viewModel.newlyCreatedOrder.collectAsStateWithLifecycle()
     val activeOrder by viewModel.activeOrder.collectAsStateWithLifecycle()
@@ -239,6 +305,7 @@ private fun AuthenticatedPortal(
                     TechnicianDashboardScreen(
                         ordersState = ordersState,
                         catalogState = catalogState,
+                        paymentInfo = paymentInfo,
                         selectedFilter = statusFilter,
                         isCreatingOrder = isBusyAction,
                         newlyCreatedOrder = newlyCreatedOrder,
@@ -269,6 +336,7 @@ private fun AuthenticatedPortal(
                         },
                         onSaveCatalogService = viewModel::saveCatalogService,
                         onDeleteCatalogService = viewModel::deleteCatalogService,
+                        onSavePaymentInfo = viewModel::savePaymentInfo,
                         onDismissCreatedOrder = viewModel::dismissNewlyCreatedOrder,
                         onSwitchCodeClick = viewModel::switchRoleOrCode,
                         onSignOutClick = performSignOut
@@ -281,6 +349,7 @@ private fun AuthenticatedPortal(
                         order = activeOrder,
                         messagesState = chatMessagesState,
                         catalogState = catalogState,
+                        paymentInfo = paymentInfo,
                         isTechSession = currentRoute.isTechSession,
                         isBusyAction = isBusyAction,
                         onBackToTechPanel = viewModel::backToTechnicianPanel,
@@ -293,6 +362,7 @@ private fun AuthenticatedPortal(
                         onSendQuote = { order, desc, amount, items, onDone ->
                             viewModel.sendQuoteMessage(order, desc, amount, items, onDone)
                         },
+                        onSendPaymentInfo = viewModel::sendPaymentInfoToChat,
                         onSendImage = { order, caption, b64 ->
                             viewModel.sendImageMessage(order, currentRoute.isTechSession, caption, b64)
                         },

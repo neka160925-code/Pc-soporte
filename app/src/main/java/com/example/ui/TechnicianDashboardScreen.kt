@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Edit
@@ -68,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.PaymentInfo
 import com.example.data.ReceptionChecklist
 import com.example.data.ServiceCatalogItem
 import com.example.data.ServiceOrder
@@ -91,6 +93,7 @@ import kotlinx.coroutines.launch
 fun TechnicianDashboardScreen(
     ordersState: UiState<List<ServiceOrder>>,
     catalogState: UiState<List<ServiceCatalogItem>>,
+    paymentInfo: PaymentInfo?,
     selectedFilter: ServiceStatus?,
     isCreatingOrder: Boolean,
     newlyCreatedOrder: ServiceOrder?,
@@ -117,6 +120,7 @@ fun TechnicianDashboardScreen(
     ) -> Unit,
     onSaveCatalogService: (ServiceCatalogItem, () -> Unit) -> Unit,
     onDeleteCatalogService: (String) -> Unit,
+    onSavePaymentInfo: (String, String, String, String, () -> Unit) -> Unit,
     onDismissCreatedOrder: () -> Unit,
     onSwitchCodeClick: () -> Unit,
     onSignOutClick: () -> Unit
@@ -125,7 +129,9 @@ fun TechnicianDashboardScreen(
     val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableIntStateOf(0) }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showPaymentConfigDialog by remember { mutableStateOf(false) }
     var editingOrder by remember { mutableStateOf<ServiceOrder?>(null) }
+    var shareOptionsTarget by remember { mutableStateOf<Pair<ServiceOrder, ShareMode>?>(null) }
     var suggestedCode by remember { mutableStateOf("ORD-101") }
 
     Scaffold(
@@ -151,6 +157,20 @@ fun TechnicianDashboardScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = { showPaymentConfigDialog = true },
+                        modifier = Modifier.testTag("tech_payment_info_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AccountBalance,
+                            contentDescription = "Datos de Pago",
+                            tint = if (paymentInfo?.hasCompleteBankDetails() == true) {
+                                CyberNeonGreen
+                            } else {
+                                CyberCyan
+                            }
+                        )
+                    }
                     IconButton(
                         onClick = onSwitchCodeClick,
                         modifier = Modifier.testTag("tech_switch_code_button")
@@ -334,6 +354,73 @@ fun TechnicianDashboardScreen(
                             )
                         }
 
+                        // Quick access banner to configure Datos de Pago
+                        Surface(
+                            onClick = { showPaymentConfigDialog = true },
+                            color = CyberSurface,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (paymentInfo?.hasCompleteBankDetails() == true) {
+                                    CyberNeonGreen.copy(alpha = 0.55f)
+                                } else {
+                                    CyberCyan.copy(alpha = 0.5f)
+                                }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 2.dp)
+                                .testTag("tech_payment_banner_button")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AccountBalance,
+                                        contentDescription = null,
+                                        tint = if (paymentInfo?.hasCompleteBankDetails() == true) {
+                                            CyberNeonGreen
+                                        } else {
+                                            CyberCyan
+                                        },
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text(
+                                            text = "Datos de Pago (Transferencia)",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = if (paymentInfo?.hasCompleteBankDetails() == true) {
+                                                "${paymentInfo.bankName} · ${paymentInfo.beneficiaryName}"
+                                            } else {
+                                                "Toca para registrar Banco, Beneficiario, CLABE y Tarjeta"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = CyberCyan,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = if (paymentInfo?.hasCompleteBankDetails() == true) "Editar" else "Configurar",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = CyberNeonGreen
+                                )
+                            }
+                        }
+
                         // Filter Chips
                         Row(
                             modifier = Modifier
@@ -430,16 +517,24 @@ fun TechnicianDashboardScreen(
                                         onClick = { onOpenOrderChat(order.orderCode) },
                                         onEditClick = { editingOrder = order },
                                         onShareReceiptClick = {
-                                            shareVisualOrderReceipt(
-                                                context = context,
-                                                order = order
-                                            )
+                                            if (paymentInfo?.hasCompleteBankDetails() == true) {
+                                                shareOptionsTarget = order to ShareMode.VISUAL_RECEIPT
+                                            } else {
+                                                shareVisualOrderReceipt(
+                                                    context = context,
+                                                    order = order
+                                                )
+                                            }
                                         },
                                         onShareClick = {
-                                            shareFullOrderSummary(
-                                                context = context,
-                                                order = order
-                                            )
+                                            if (paymentInfo?.hasCompleteBankDetails() == true) {
+                                                shareOptionsTarget = order to ShareMode.TEXT_SUMMARY
+                                            } else {
+                                                shareFullOrderSummary(
+                                                    context = context,
+                                                    order = order
+                                                )
+                                            }
                                         }
                                     )
                                 }
@@ -450,6 +545,46 @@ fun TechnicianDashboardScreen(
                 }
             }
         }
+    }
+
+    if (showPaymentConfigDialog) {
+        PaymentInfoConfigDialog(
+            initialInfo = paymentInfo,
+            isSaving = isCreatingOrder,
+            onDismiss = { showPaymentConfigDialog = false },
+            onSave = { bank, beneficiary, clabe, card ->
+                onSavePaymentInfo(bank, beneficiary, clabe, card) {
+                    showPaymentConfigDialog = false
+                }
+            }
+        )
+    }
+
+    val activeShareTarget = shareOptionsTarget
+    if (activeShareTarget != null && paymentInfo != null) {
+        val (targetOrder, initialMode) = activeShareTarget
+        ShareOrderOptionsDialog(
+            order = targetOrder,
+            paymentInfo = paymentInfo,
+            initialMode = initialMode,
+            onDismiss = { shareOptionsTarget = null },
+            onShareText = { includePay ->
+                shareFullOrderSummary(
+                    context = context,
+                    order = targetOrder,
+                    paymentInfo = paymentInfo,
+                    includePaymentInfo = includePay
+                )
+            },
+            onShareVisualReceipt = { includePay ->
+                shareVisualOrderReceipt(
+                    context = context,
+                    order = targetOrder,
+                    paymentInfo = paymentInfo,
+                    includePaymentInfo = includePay
+                )
+            }
+        )
     }
 
     if (showCreateDialog) {
@@ -483,16 +618,21 @@ fun TechnicianDashboardScreen(
     if (newlyCreatedOrder != null) {
         OrderCreatedShareDialog(
             order = newlyCreatedOrder,
-            onShare = {
+            paymentInfo = paymentInfo,
+            onShare = { includePay ->
                 shareFullOrderSummary(
                     context = context,
-                    order = newlyCreatedOrder
+                    order = newlyCreatedOrder,
+                    paymentInfo = paymentInfo,
+                    includePaymentInfo = includePay
                 )
             },
-            onShareReceipt = {
+            onShareReceipt = { includePay ->
                 shareVisualOrderReceipt(
                     context = context,
-                    order = newlyCreatedOrder
+                    order = newlyCreatedOrder,
+                    paymentInfo = paymentInfo,
+                    includePaymentInfo = includePay
                 )
             },
             onCopy = {

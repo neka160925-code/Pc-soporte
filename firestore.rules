@@ -113,6 +113,24 @@ service cloud.firestore {
              data.updatedAt <= request.time;
     }
 
+    function isValidPaymentInfo(data) {
+      return data.bankName is string &&
+             data.bankName.size() >= 1 &&
+             data.bankName.size() <= 60 &&
+             data.beneficiaryName is string &&
+             data.beneficiaryName.size() >= 1 &&
+             data.beneficiaryName.size() <= 80 &&
+             data.clabe is string &&
+             (data.clabe.size() == 0 || data.clabe.matches('^[0-9]{18}$')) &&
+             data.cardNumber is string &&
+             data.cardNumber.size() <= 24 &&
+             (data.clabe.size() == 18 || data.cardNumber.size() >= 4) &&
+             data.updatedBy is string &&
+             data.updatedBy == request.auth.uid &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
     function isValidMessage(data) {
       return data.orderId is string &&
              data.orderId.size() >= 4 &&
@@ -124,7 +142,7 @@ service cloud.firestore {
              data.senderName is string &&
              data.senderName.size() >= 1 &&
              data.senderName.size() <= 80 &&
-             data.type in ['TEXT', 'QUOTE', 'IMAGE'] &&
+             data.type in ['TEXT', 'QUOTE', 'IMAGE', 'PAYMENT'] &&
              data.text is string &&
              data.text.size() <= 1000 &&
              data.technicianId is string &&
@@ -135,6 +153,10 @@ service cloud.firestore {
              (!('quoteItems' in data) || (data.quoteItems is string && data.quoteItems.size() <= 500)) &&
              (!('quoteStatus' in data) || data.quoteStatus in ['PENDIENTE', 'APROBADA', 'RECHAZADA']) &&
              (!('imageData' in data) || (data.imageData is string && data.imageData.size() <= 450000)) &&
+             (!('paymentBank' in data) || (data.paymentBank is string && data.paymentBank.size() <= 60)) &&
+             (!('paymentBeneficiary' in data) || (data.paymentBeneficiary is string && data.paymentBeneficiary.size() <= 80)) &&
+             (!('paymentClabe' in data) || (data.paymentClabe is string && data.paymentClabe.size() <= 18)) &&
+             (!('paymentCard' in data) || (data.paymentCard is string && data.paymentCard.size() <= 24)) &&
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
@@ -246,16 +268,19 @@ service cloud.firestore {
                            'orderId', 'senderUid', 'senderRole', 'senderName',
                            'type', 'text', 'technicianId', 'createdAt'
                          ]) &&
-                         incoming().keys().hasOnly([
+                          incoming().keys().hasOnly([
                            'orderId', 'senderUid', 'senderRole', 'senderName',
                            'type', 'text', 'technicianId', 'clientUid',
-                           'quoteAmount', 'quoteItems', 'quoteStatus', 'imageData', 'createdAt'
+                           'quoteAmount', 'quoteItems', 'quoteStatus', 'imageData',
+                           'paymentBank', 'paymentBeneficiary', 'paymentClabe', 'paymentCard',
+                           'createdAt'
                          ]) &&
                          exists(/databases/$(database)/documents/orders/$(orderId)) && (
                            (incoming().senderRole == 'TECH' &&
                             isTechnician() &&
                             incoming().technicianId == get(/databases/$(database)/documents/orders/$(orderId)).data.technicianId) ||
                            (incoming().senderRole == 'CLIENT' &&
+                            incoming().type != 'PAYMENT' &&
                             get(/databases/$(database)/documents/orders/$(orderId)).data.clientUid == request.auth.uid &&
                             incoming().clientUid == request.auth.uid &&
                             incoming().technicianId == get(/databases/$(database)/documents/orders/$(orderId)).data.technicianId)
@@ -301,6 +326,25 @@ service cloud.firestore {
                                ]) &&
                                isValidServiceCatalogItem(incoming());
       allow delete: if isSignedIn() && isValidId(serviceId) && isTechnician();
+    }
+
+    // --- Collection: /settings/{settingId} ---
+    match /settings/{settingId} {
+      allow get: if isSignedIn() && settingId == 'payment_info';
+      allow list: if false;
+      allow create, update: if isSignedIn() &&
+                               settingId == 'payment_info' &&
+                               isTechnician() &&
+                               incoming().keys().hasAll([
+                                 'bankName', 'beneficiaryName', 'clabe',
+                                 'cardNumber', 'updatedBy', 'updatedAt'
+                               ]) &&
+                               incoming().keys().hasOnly([
+                                 'bankName', 'beneficiaryName', 'clabe',
+                                 'cardNumber', 'updatedBy', 'updatedAt'
+                               ]) &&
+                               isValidPaymentInfo(incoming());
+      allow delete: if false;
     }
   }
 }

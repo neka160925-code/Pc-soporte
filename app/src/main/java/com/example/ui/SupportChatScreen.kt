@@ -36,6 +36,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Computer
@@ -95,6 +96,7 @@ import com.example.R
 import com.example.data.ChatMessage
 import com.example.data.ImageCompression
 import com.example.data.MessageType
+import com.example.data.PaymentInfo
 import com.example.data.QuoteStatus
 import com.example.data.ReceptionChecklist
 import com.example.data.SenderRole
@@ -124,6 +126,7 @@ fun SupportChatScreen(
     order: ServiceOrder?,
     messagesState: UiState<List<ChatMessage>>,
     catalogState: UiState<List<ServiceCatalogItem>>,
+    paymentInfo: PaymentInfo?,
     isTechSession: Boolean,
     isBusyAction: Boolean,
     onBackToTechPanel: () -> Unit,
@@ -132,6 +135,7 @@ fun SupportChatScreen(
     onUpdateOrderDetails: (ServiceOrder, String, String, String, Double?, ReceptionChecklist, () -> Unit) -> Unit,
     onSendText: (ServiceOrder, String) -> Unit,
     onSendQuote: (ServiceOrder, String, Double, String, () -> Unit) -> Unit,
+    onSendPaymentInfo: (ServiceOrder) -> Unit,
     onSendImage: (ServiceOrder, String, String) -> Unit,
     onRespondToQuote: (ServiceOrder, String, QuoteStatus) -> Unit,
     onRequestCatalogService: (ServiceOrder, ServiceCatalogItem) -> Unit,
@@ -151,6 +155,7 @@ fun SupportChatScreen(
     var messageInput by remember { mutableStateOf("") }
     var showQuoteDialog by remember { mutableStateOf(false) }
     var showEditOrderDialog by remember { mutableStateOf(false) }
+    var shareOptionsMode by remember { mutableStateOf<ShareMode?>(null) }
     var pendingImageBase64 by remember { mutableStateOf<String?>(null) }
     var pendingImageBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
     var pendingImageCaption by remember { mutableStateOf("") }
@@ -286,10 +291,14 @@ fun SupportChatScreen(
                     if (order != null) {
                         IconButton(
                             onClick = {
-                                shareFullOrderSummary(
-                                    context = context,
-                                    order = order
-                                )
+                                if (paymentInfo?.hasCompleteBankDetails() == true) {
+                                    shareOptionsMode = ShareMode.TEXT_SUMMARY
+                                } else {
+                                    shareFullOrderSummary(
+                                        context = context,
+                                        order = order
+                                    )
+                                }
                             },
                             modifier = Modifier.testTag("chat_share_code_button")
                         ) {
@@ -593,13 +602,25 @@ fun SupportChatScreen(
                                 item(key = "order_summary_pin") {
                                     OrderPinnedSummaryCard(
                                         order = order,
+                                        paymentInfo = paymentInfo,
                                         isTechSession = isTechSession,
+                                        isBusyAction = isBusyAction,
                                         onShareOrderClick = {
-                                            shareFullOrderSummary(context = context, order = order)
+                                            if (paymentInfo?.hasCompleteBankDetails() == true) {
+                                                shareOptionsMode = ShareMode.TEXT_SUMMARY
+                                            } else {
+                                                shareFullOrderSummary(context = context, order = order)
+                                            }
                                         },
                                         onShareReceiptClick = {
-                                            shareVisualOrderReceipt(context = context, order = order)
+                                            if (paymentInfo?.hasCompleteBankDetails() == true) {
+                                                shareOptionsMode = ShareMode.VISUAL_RECEIPT
+                                            } else {
+                                                shareVisualOrderReceipt(context = context, order = order)
+                                            }
                                         },
+                                        onSendPaymentInfoClick = { onSendPaymentInfo(order) },
+                                        onClabeCopied = onNotifyError,
                                         onEditOrderClick = { showEditOrderDialog = true }
                                     )
                                 }
@@ -629,6 +650,19 @@ fun SupportChatScreen(
                                         )
                                     }
 
+                                    MessageType.PAYMENT -> {
+                                        PaymentTransferCard(
+                                            bankName = msg.paymentBank ?: paymentInfo?.bankName.orEmpty(),
+                                            beneficiaryName = msg.paymentBeneficiary ?: paymentInfo?.beneficiaryName.orEmpty(),
+                                            clabe = msg.paymentClabe ?: paymentInfo?.clabe,
+                                            cardNumber = msg.paymentCard ?: paymentInfo?.cardNumber,
+                                            senderLabel = msg.senderName,
+                                            timestampLabel = formatShortTime(msg.createdAt),
+                                            onClabeCopied = onNotifyError,
+                                            modifier = Modifier.testTag("payment_card_${msg.id}")
+                                        )
+                                    }
+
                                     MessageType.IMAGE -> {
                                         ImageChatBubble(
                                             message = msg,
@@ -651,6 +685,32 @@ fun SupportChatScreen(
             }
             }
         }
+    }
+
+    val activeShareMode = shareOptionsMode
+    if (activeShareMode != null && order != null && paymentInfo != null) {
+        ShareOrderOptionsDialog(
+            order = order,
+            paymentInfo = paymentInfo,
+            initialMode = activeShareMode,
+            onDismiss = { shareOptionsMode = null },
+            onShareText = { includePay ->
+                shareFullOrderSummary(
+                    context = context,
+                    order = order,
+                    paymentInfo = paymentInfo,
+                    includePaymentInfo = includePay
+                )
+            },
+            onShareVisualReceipt = { includePay ->
+                shareVisualOrderReceipt(
+                    context = context,
+                    order = order,
+                    paymentInfo = paymentInfo,
+                    includePaymentInfo = includePay
+                )
+            }
+        )
     }
 
     if (showEditOrderDialog && order != null) {
@@ -788,138 +848,182 @@ fun SupportChatScreen(
 @Composable
 private fun OrderPinnedSummaryCard(
     order: ServiceOrder,
+    paymentInfo: PaymentInfo?,
     isTechSession: Boolean,
+    isBusyAction: Boolean,
     onShareOrderClick: () -> Unit,
     onShareReceiptClick: () -> Unit,
+    onSendPaymentInfoClick: () -> Unit,
+    onClabeCopied: (String) -> Unit,
     onEditOrderClick: () -> Unit
 ) {
-    Surface(
-        color = CyberSurface,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, CyberBorderGlow),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Surface(
+            color = CyberSurface,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, CyberBorderGlow),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Computer,
-                        contentDescription = null,
-                        tint = CyberCyan,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = order.deviceModel,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-
-                if (order.finalPrice != null) {
-                    Surface(
-                        color = CyberGreenContainer,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, CyberNeonGreen.copy(alpha = 0.45f))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
                     ) {
+                        Icon(
+                            imageVector = Icons.Filled.Computer,
+                            contentDescription = null,
+                            tint = CyberCyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Precio Final: ${formatMxnPrice(order.finalPrice)}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = CyberNeonGreen,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            text = order.deviceModel,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
-                } else if (isTechSession) {
+
+                    if (order.finalPrice != null) {
+                        Surface(
+                            color = CyberGreenContainer,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, CyberNeonGreen.copy(alpha = 0.45f))
+                        ) {
+                            Text(
+                                text = "Precio Final: ${formatMxnPrice(order.finalPrice)}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = CyberNeonGreen,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    } else if (isTechSession) {
+                        Text(
+                            text = if (order.clientUid != null) "Cliente conectado" else "Sin vincular",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (order.clientUid != null) CyberNeonGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                if (!order.issueDescription.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = if (order.clientUid != null) "Cliente conectado" else "Sin vincular",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (order.clientUid != null) CyberNeonGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "Servicio / notas: ${order.issueDescription}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            }
-            if (!order.issueDescription.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Servicio / notas: ${order.issueDescription}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
 
-            Spacer(modifier = Modifier.height(10.dp))
-            ReceptionReceiptBlock(order = order)
+                Spacer(modifier = Modifier.height(10.dp))
+                ReceptionReceiptBlock(order = order)
 
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (isTechSession) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (isTechSession) {
+                        OutlinedButton(
+                            onClick = onEditOrderClick,
+                            border = BorderStroke(1.dp, CyberBorder),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .weight(0.95f)
+                                .testTag("chat_edit_order_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Edit,
+                                contentDescription = "Editar orden",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Editar", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                        }
+                    }
+
                     OutlinedButton(
-                        onClick = onEditOrderClick,
-                        border = BorderStroke(1.dp, CyberBorder),
+                        onClick = onShareReceiptClick,
+                        border = BorderStroke(1.dp, CyberNeonGreen.copy(alpha = 0.65f)),
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         modifier = Modifier
-                            .weight(0.95f)
-                            .testTag("chat_edit_order_button")
+                            .weight(1.05f)
+                            .testTag("chat_pin_share_receipt_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Edit,
-                            contentDescription = "Editar orden",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            imageVector = Icons.Filled.ReceiptLong,
+                            contentDescription = "Recibo visual",
+                            tint = CyberNeonGreen,
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Editar", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                        Text("Recibo", style = MaterialTheme.typography.labelMedium, color = CyberNeonGreen, maxLines = 1)
+                    }
+
+                    OutlinedButton(
+                        onClick = onShareOrderClick,
+                        border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.7f)),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .weight(1.05f)
+                            .testTag("chat_pin_share_order_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Share,
+                            contentDescription = "Compartir Orden",
+                            tint = CyberCyan,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Compartir", style = MaterialTheme.typography.labelMedium, color = CyberCyan, maxLines = 1)
                     }
                 }
 
-                OutlinedButton(
-                    onClick = onShareReceiptClick,
-                    border = BorderStroke(1.dp, CyberNeonGreen.copy(alpha = 0.65f)),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    modifier = Modifier
-                        .weight(1.05f)
-                        .testTag("chat_pin_share_receipt_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.ReceiptLong,
-                        contentDescription = "Recibo visual",
-                        tint = CyberNeonGreen,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Recibo", style = MaterialTheme.typography.labelMedium, color = CyberNeonGreen, maxLines = 1)
-                }
-
-                OutlinedButton(
-                    onClick = onShareOrderClick,
-                    border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.7f)),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    modifier = Modifier
-                        .weight(1.05f)
-                        .testTag("chat_pin_share_order_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Share,
-                        contentDescription = "Compartir Orden",
-                        tint = CyberCyan,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Compartir", style = MaterialTheme.typography.labelMedium, color = CyberCyan, maxLines = 1)
+                if (isTechSession) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onSendPaymentInfoClick,
+                        enabled = !isBusyAction,
+                        border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.75f)),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("chat_send_payment_info_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AccountBalance,
+                            contentDescription = null,
+                            tint = CyberCyan,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Enviar Datos de Pago",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = CyberCyan
+                        )
+                    }
                 }
             }
+        }
+
+        if (!isTechSession && paymentInfo != null && paymentInfo.hasCompleteBankDetails()) {
+            PaymentTransferCard(
+                bankName = paymentInfo.bankName,
+                beneficiaryName = paymentInfo.beneficiaryName,
+                clabe = paymentInfo.clabe,
+                cardNumber = paymentInfo.cardNumber,
+                onClabeCopied = onClabeCopied,
+                modifier = Modifier.testTag("client_payment_transfer_card")
+            )
         }
     }
 }

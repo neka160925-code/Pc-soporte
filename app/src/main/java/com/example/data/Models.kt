@@ -41,7 +41,8 @@ enum class SenderRole(val key: String) {
 enum class MessageType(val key: String) {
     TEXT("TEXT"),
     QUOTE("QUOTE"),
-    IMAGE("IMAGE");
+    IMAGE("IMAGE"),
+    PAYMENT("PAYMENT");
 
     companion object {
         fun fromKey(raw: String?): MessageType {
@@ -116,6 +117,10 @@ data class ChatMessage(
     val quoteItems: String? = null,
     val quoteStatus: String? = null,
     val imageData: String? = null,
+    val paymentBank: String? = null,
+    val paymentBeneficiary: String? = null,
+    val paymentClabe: String? = null,
+    val paymentCard: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null
 ) {
     val messageType: MessageType
@@ -126,6 +131,24 @@ data class ChatMessage(
 
     val quoteStatusEnum: QuoteStatus
         get() = QuoteStatus.fromKey(quoteStatus)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class PaymentInfo(
+    @DocumentId val id: String = "",
+    val bankName: String = "",
+    val beneficiaryName: String = "",
+    val clabe: String = "",
+    val cardNumber: String = "",
+    val updatedBy: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun hasCompleteBankDetails(): Boolean {
+        return bankName.isNotBlank() &&
+            beneficiaryName.isNotBlank() &&
+            (clabe.length == 18 || cardNumber.length >= 4)
+    }
 }
 
 @Keep
