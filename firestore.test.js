@@ -627,6 +627,90 @@ test("Prospect inquiry chat: client creates CONS-XXXX with isInquiry=true, techn
   // Third party cannot read CONS-A1B2 or its messages
   await assertFails(otherDb.collection("orders").doc("CONS-A1B2").get());
   await assertFails(otherDb.collection("orders").doc("CONS-A1B2").collection("messages").get());
+
+  // Client can list their own saved orders and inquiries filtered by clientUid
+  await assertSucceeds(clientDb.collection("orders").where("clientUid", "==", CLIENT_UID).get());
+
+  // Third party cannot query another user's saved chats by clientUid
+  await assertFails(otherDb.collection("orders").where("clientUid", "==", CLIENT_UID).get());
+
+  // Client CANNOT self-convert inquiry to formal order
+  const convertTs = new Date(Date.now() - 200);
+  await assertFails(
+    clientDb.collection("orders").doc("CONS-A1B2").update({
+      orderCode: "ORD-5510",
+      isInquiry: false,
+      serviceStatus: "EN_DIAGNOSTICO",
+      finalPrice: 650.0,
+      updatedAt: convertTs,
+    })
+  );
+
+  // Technician converts CONS-A1B2 to formal order ORD-5510, preserves messages, and client can sign immediately
+  await assertSucceeds(
+    techDb.collection("orders").doc("CONS-A1B2").update({
+      orderCode: "ORD-5510",
+      technicianId: TECH_UID,
+      isInquiry: false,
+      clientName: "Luis Prospecto",
+      deviceModel: "HP Envy 15",
+      issueDescription: "Cambio de cargador interno y diagnóstico",
+      finalPrice: 950.0,
+      hasCharger: true,
+      powersOn: false,
+      screenIntact: true,
+      casingComplete: true,
+      serviceStatus: "EN_DIAGNOSTICO",
+      lastMessage: "Orden formal ORD-5510 registrada · $950.00 MXN",
+      lastMessageSenderRole: "TECH",
+      unreadByTech: 0,
+      unreadByClient: 1,
+      updatedAt: convertTs,
+    })
+  );
+
+  await assertSucceeds(
+    techDb.collection("orders").doc("CONS-A1B2").collection("messages").doc("msg_conv").set({
+      orderId: "CONS-A1B2",
+      senderUid: TECH_UID,
+      senderRole: "TECH",
+      senderName: "Carlos Técnico",
+      type: "TEXT",
+      text: "Consulta convertida a Orden Formal ORD-5510 · Precio: $950.00 MXN",
+      technicianId: TECH_UID,
+      clientUid: CLIENT_UID,
+      createdAt: new Date(Date.now() - 100),
+    })
+  );
+
+  // Client can immediately sign the newly converted order and still read all prior + new messages
+  await assertSucceeds(
+    clientDb.collection("orders").doc("CONS-A1B2").collection("messages").get()
+  );
+  await assertSucceeds(
+    clientDb.collection("orders").where("clientUid", "==", CLIENT_UID).where("orderCode", "==", "ORD-5510").get()
+  );
+  await assertSucceeds(
+    clientDb.collection("orders").doc("CONS-A1B2").update({
+      clientSignatureData: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      signedAt: new Date(Date.now() - 50),
+      lastMessage: "✅ Orden firmada digitalmente por el cliente",
+      lastMessageSenderRole: "CLIENT",
+      unreadByTech: 1,
+      unreadByClient: 0,
+      updatedAt: new Date(Date.now() - 50),
+    })
+  );
+
+  // Clients cannot delete messages or orders
+  await assertFails(clientDb.collection("orders").doc("CONS-A1B2").collection("messages").doc("msg_init").delete());
+  await assertFails(clientDb.collection("orders").doc("CONS-A1B2").delete());
+
+  // Technician deletes all subcollection messages and then deletes the order document
+  await assertSucceeds(techDb.collection("orders").doc("CONS-A1B2").collection("messages").doc("msg_init").delete());
+  await assertSucceeds(techDb.collection("orders").doc("CONS-A1B2").collection("messages").doc("msg_tech").delete());
+  await assertSucceeds(techDb.collection("orders").doc("CONS-A1B2").collection("messages").doc("msg_conv").delete());
+  await assertSucceeds(techDb.collection("orders").doc("CONS-A1B2").delete());
 });
 
 

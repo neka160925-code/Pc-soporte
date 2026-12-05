@@ -135,14 +135,15 @@ object RealtimeNotificationMonitor {
                 val doc = change.document
                 if (doc.metadata.hasPendingWrites()) continue
 
-                val orderCode = doc.getString("orderCode") ?: doc.id
+                val docId = doc.id
+                val orderCode = doc.getString("orderCode") ?: docId
                 val clientName = doc.getString("clientName").orEmpty().ifBlank { "Cliente" }
                 val unreadByTech = doc.getLong("unreadByTech") ?: 0L
                 val lastMessage = doc.getString("lastMessage").orEmpty()
                 val lastSenderRole = doc.getString("lastMessageSenderRole").orEmpty()
 
-                val previous = baselineByOrder[orderCode]
-                baselineByOrder[orderCode] = unreadByTech to lastMessage
+                val previous = baselineByOrder[docId]
+                baselineByOrder[docId] = unreadByTech to lastMessage
 
                 val unreadIncreased = (previous == null && unreadByTech > 0L) ||
                     (previous != null && unreadByTech > previous.first)
@@ -150,7 +151,8 @@ object RealtimeNotificationMonitor {
                     (previous == null || lastMessage != previous.second)
 
                 if (unreadIncreased || newClientMessage) {
-                    val isViewingSameChat = isAppInForeground && activeChatOrderCode == orderCode
+                    val isViewingSameChat = isAppInForeground &&
+                        (activeChatOrderCode == docId || activeChatOrderCode == orderCode)
                     if (!isViewingSameChat) {
                         NotificationHelper.showTechnicianMessageNotification(
                             context = appContext,
@@ -199,6 +201,7 @@ object RealtimeNotificationMonitor {
         var lastKnownStatus: String? = null
         var lastKnownUnreadClient = 0L
         var lastKnownOrderMessage = ""
+        var latestDisplayCode = orderCode
 
         clientOrderRegistration = orderRef.addSnapshotListener { snapshot, error ->
             if (error != null) {
@@ -207,6 +210,8 @@ object RealtimeNotificationMonitor {
             }
             if (snapshot == null || !snapshot.exists()) return@addSnapshotListener
 
+            val displayCode = snapshot.getString("orderCode") ?: orderCode
+            latestDisplayCode = displayCode
             val currentStatus = snapshot.getString("serviceStatus") ?: ServiceStatus.EN_DIAGNOSTICO.key
             val deviceModel = snapshot.getString("deviceModel").orEmpty()
             val unreadByClient = snapshot.getLong("unreadByClient") ?: 0L
@@ -227,7 +232,7 @@ object RealtimeNotificationMonitor {
                 lastKnownStatus = currentStatus
                 NotificationHelper.showClientStatusNotification(
                     context = appContext,
-                    orderCode = orderCode,
+                    orderCode = displayCode,
                     statusLabel = ServiceStatus.fromKey(currentStatus).label,
                     deviceModel = deviceModel
                 )
@@ -241,11 +246,12 @@ object RealtimeNotificationMonitor {
             lastKnownUnreadClient = unreadByClient
             lastKnownOrderMessage = lastMessage
 
-            val isViewingSameChat = isAppInForeground && activeChatOrderCode == orderCode
+            val isViewingSameChat = isAppInForeground &&
+                (activeChatOrderCode == orderCode || activeChatOrderCode == displayCode)
             if (messageUpdatedFromTech && !isViewingSameChat) {
                 notifyClientTechMessageDeduped(
                     appContext = appContext,
-                    orderCode = orderCode,
+                    orderCode = displayCode,
                     senderName = "Técnico",
                     messageText = lastMessage
                 )
@@ -278,14 +284,15 @@ object RealtimeNotificationMonitor {
                 val senderRole = doc.getString("senderRole").orEmpty()
                 if (senderRole != SenderRole.TECH.key) continue
 
-                val isViewingSameChat = isAppInForeground && activeChatOrderCode == orderCode
+                val isViewingSameChat = isAppInForeground &&
+                    (activeChatOrderCode == orderCode || activeChatOrderCode == latestDisplayCode)
                 if (isViewingSameChat) continue
 
                 val senderName = doc.getString("senderName").orEmpty().ifBlank { "Técnico" }
                 val text = doc.getString("text").orEmpty()
                 notifyClientTechMessageDeduped(
                     appContext = appContext,
-                    orderCode = orderCode,
+                    orderCode = latestDisplayCode,
                     senderName = senderName,
                     messageText = text
                 )

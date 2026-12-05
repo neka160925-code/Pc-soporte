@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
@@ -65,9 +66,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
+import com.example.data.SavedClientChat
+import com.example.data.ServiceStatus
+import com.example.ui.theme.CyberAmber
+import com.example.ui.theme.CyberAmberContainer
 import com.example.ui.theme.CyberBackground
 import com.example.ui.theme.CyberBorder
 import com.example.ui.theme.CyberCyan
+import com.example.ui.theme.CyberCyanContainer
 import com.example.ui.theme.CyberNeonGreen
 import com.example.ui.theme.CyberSurface
 import com.example.ui.theme.CyberSurfaceElevated
@@ -77,8 +83,10 @@ fun RoleAccessScreen(
     userDisplayName: String,
     isVerifying: Boolean,
     errorMessage: String?,
+    savedChats: List<SavedClientChat>,
     onClearError: () -> Unit,
     onSubmitCode: (String) -> Unit,
+    onOpenSavedChat: (String) -> Unit,
     onStartInquiry: (clientName: String, inquiryDetails: String) -> Unit,
     onSignOutClick: () -> Unit
 ) {
@@ -328,6 +336,60 @@ fun RoleAccessScreen(
                     }
                 }
             }
+
+            if (savedChats.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(22.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Filled.History,
+                            contentDescription = null,
+                            tint = CyberCyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Mis Chats Guardados",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                    Surface(
+                        color = CyberCyanContainer,
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.4f))
+                    ) {
+                        Text(
+                            text = "${savedChats.size}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = CyberCyan,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    savedChats.forEach { chat ->
+                        SavedClientChatCard(
+                            chat = chat,
+                            enabled = !isVerifying,
+                            onClick = { onOpenSavedChat(chat.documentId) }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            }
         }
     }
 
@@ -463,4 +525,96 @@ private fun ProspectInquiryDialog(
             }
         }
     )
+}
+
+@Composable
+private fun SavedClientChatCard(
+    chat: SavedClientChat,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val accentColor = if (chat.isInquiry) CyberAmber else CyberCyan
+    val containerTint = if (chat.isInquiry) CyberAmberContainer else CyberCyanContainer
+    val statusBadge = if (chat.isInquiry) {
+        "CONSULTA"
+    } else {
+        ServiceStatus.fromKey(chat.serviceStatus).shortLabel.uppercase()
+    }
+
+    Card(
+        onClick = onClick,
+        enabled = enabled,
+        colors = CardDefaults.cardColors(containerColor = CyberSurface),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.5f)),
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 68.dp)
+            .testTag("saved_chat_card_${chat.orderCode}")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        color = containerTint,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.7f))
+                    ) {
+                        Text(
+                            text = chat.orderCode,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = accentColor,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                    Surface(
+                        color = CyberSurfaceElevated,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f))
+                    ) {
+                        Text(
+                            text = statusBadge,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (chat.isInquiry) CyberAmber else CyberNeonGreen,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = "Abrir chat ${chat.orderCode}",
+                    tint = accentColor,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            Text(
+                text = chat.deviceModel.ifBlank { "Equipo en revisión" },
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Text(
+                text = chat.lastMessage.ifBlank { "Toca para continuar el chat con el técnico" },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
 }

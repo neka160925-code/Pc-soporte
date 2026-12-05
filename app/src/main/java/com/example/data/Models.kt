@@ -107,6 +107,9 @@ data class ServiceOrder(
 
     val hasClientSignature: Boolean
         get() = !clientSignatureData.isNullOrBlank()
+
+    val documentId: String
+        get() = id.ifBlank { orderCode }
 }
 
 @Keep
@@ -242,6 +245,29 @@ object DefaultServiceCatalog {
             active = true,
             sortOrder = 5
         )
+    )
+}
+
+data class SavedClientChat(
+    val orderCode: String,
+    val documentId: String = orderCode,
+    val deviceModel: String,
+    val lastMessage: String,
+    val isInquiry: Boolean = false,
+    val serviceStatus: String = ServiceStatus.EN_DIAGNOSTICO.key,
+    val updatedAtMillis: Long = 0L
+)
+
+fun ServiceOrder.toSavedClientChat(): SavedClientChat {
+    val tsMillis = (updatedAt ?: createdAt)?.toDate()?.time ?: System.currentTimeMillis()
+    return SavedClientChat(
+        orderCode = orderCode,
+        documentId = documentId,
+        deviceModel = deviceModel,
+        lastMessage = lastMessage.ifBlank { issueDescription.orEmpty() },
+        isInquiry = isInquiry || orderCode.startsWith("CONS-", ignoreCase = true),
+        serviceStatus = serviceStatus,
+        updatedAtMillis = tsMillis
     )
 }
 

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Key
@@ -81,6 +82,7 @@ import com.example.ui.theme.CyberBackground
 import com.example.ui.theme.CyberBorder
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.CyberCyanContainer
+import com.example.ui.theme.CyberError
 import com.example.ui.theme.CyberGreenContainer
 import com.example.ui.theme.CyberNeonGreen
 import com.example.ui.theme.CyberSurface
@@ -123,6 +125,7 @@ fun TechnicianDashboardScreen(
     onSaveCatalogService: (ServiceCatalogItem, () -> Unit) -> Unit,
     onDeleteCatalogService: (String) -> Unit,
     onSavePaymentInfo: (String, String, String, String, () -> Unit) -> Unit,
+    onDeleteOrder: (ServiceOrder) -> Unit,
     onDismissCreatedOrder: () -> Unit,
     onSwitchCodeClick: () -> Unit,
     onSignOutClick: () -> Unit
@@ -133,6 +136,7 @@ fun TechnicianDashboardScreen(
     var showCreateDialog by remember { mutableStateOf(false) }
     var showPaymentConfigDialog by remember { mutableStateOf(false) }
     var editingOrder by remember { mutableStateOf<ServiceOrder?>(null) }
+    var orderPendingDeletion by remember { mutableStateOf<ServiceOrder?>(null) }
     var shareOptionsTarget by remember { mutableStateOf<Pair<ServiceOrder, ShareMode>?>(null) }
     var suggestedCode by remember { mutableStateOf("ORD-101") }
 
@@ -530,12 +534,13 @@ fun TechnicianDashboardScreen(
                             ) {
                                 items(
                                     items = filteredOrders,
-                                    key = { it.orderCode }
+                                    key = { it.documentId }
                                 ) { order ->
                                     OrderSummaryCard(
                                         order = order,
-                                        onClick = { onOpenOrderChat(order.orderCode) },
+                                        onClick = { onOpenOrderChat(order.documentId) },
                                         onEditClick = { editingOrder = order },
+                                        onDeleteClick = { orderPendingDeletion = order },
                                         onShareReceiptClick = {
                                             if (paymentInfo?.hasCompleteBankDetails() == true) {
                                                 shareOptionsTarget = order to ShareMode.VISUAL_RECEIPT
@@ -659,11 +664,24 @@ fun TechnicianDashboardScreen(
                 copyOrderCodeToClipboard(context, newlyCreatedOrder.orderCode)
             },
             onOpenChat = {
-                val code = newlyCreatedOrder.orderCode
+                val docId = newlyCreatedOrder.documentId
                 onDismissCreatedOrder()
-                onOpenOrderChat(code)
+                onOpenOrderChat(docId)
             },
             onDismiss = onDismissCreatedOrder
+        )
+    }
+
+    val deleteTarget = orderPendingDeletion
+    if (deleteTarget != null) {
+        DeleteOrderConfirmationDialog(
+            order = deleteTarget,
+            isDeleting = isCreatingOrder,
+            onDismiss = { orderPendingDeletion = null },
+            onConfirmDelete = {
+                orderPendingDeletion = null
+                onDeleteOrder(deleteTarget)
+            }
         )
     }
 }
@@ -701,6 +719,7 @@ private fun OrderSummaryCard(
     order: ServiceOrder,
     onClick: () -> Unit,
     onEditClick: () -> Unit,
+    onDeleteClick: () -> Unit,
     onShareReceiptClick: () -> Unit,
     onShareClick: () -> Unit
 ) {
@@ -771,17 +790,36 @@ private fun OrderSummaryCard(
                     }
                 }
 
-                if (order.finalPrice != null) {
-                    Surface(
-                        color = CyberGreenContainer,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, CyberNeonGreen.copy(alpha = 0.45f))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (order.finalPrice != null) {
+                        Surface(
+                            color = CyberGreenContainer,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, CyberNeonGreen.copy(alpha = 0.45f))
+                        ) {
+                            Text(
+                                text = formatMxnPrice(order.finalPrice),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = CyberNeonGreen,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onDeleteClick,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("delete_order_${order.orderCode}")
                     ) {
-                        Text(
-                            text = formatMxnPrice(order.finalPrice),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = CyberNeonGreen,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        Icon(
+                            imageVector = Icons.Filled.Delete,
+                            contentDescription = "Eliminar orden ${order.orderCode}",
+                            tint = CyberError.copy(alpha = 0.85f),
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }

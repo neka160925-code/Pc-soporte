@@ -17,9 +17,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AssignmentTurnedIn
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
@@ -57,9 +59,13 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.PaymentInfo
 import com.example.data.ReceptionChecklist
 import com.example.data.ServiceOrder
+import com.example.ui.theme.CyberAmber
+import com.example.ui.theme.CyberAmberContainer
 import com.example.ui.theme.CyberBackground
 import com.example.ui.theme.CyberBorder
 import com.example.ui.theme.CyberCyan
+import com.example.ui.theme.CyberError
+import com.example.ui.theme.CyberErrorContainer
 import com.example.ui.theme.CyberGreenContainer
 import com.example.ui.theme.CyberNeonGreen
 import com.example.ui.theme.CyberSurface
@@ -554,6 +560,427 @@ fun OrderCreatedShareDialog(
         confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text("Cerrar", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    )
+}
+
+@Composable
+fun ConvertInquiryToOrderDialog(
+    inquiryOrder: ServiceOrder,
+    suggestedFormalCode: String,
+    isSubmitting: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (
+        clientName: String,
+        deviceModel: String,
+        issueDescription: String,
+        finalPrice: Double,
+        receptionChecklist: ReceptionChecklist,
+        formalOrderCode: String
+    ) -> Unit
+) {
+    var formalCode by remember(inquiryOrder.documentId, suggestedFormalCode) {
+        mutableStateOf(suggestedFormalCode)
+    }
+    var clientName by remember(inquiryOrder.documentId) { mutableStateOf(inquiryOrder.clientName) }
+    var deviceModel by remember(inquiryOrder.documentId) { mutableStateOf(inquiryOrder.deviceModel) }
+    var issueDescription by remember(inquiryOrder.documentId) {
+        mutableStateOf(inquiryOrder.issueDescription.orEmpty())
+    }
+    var priceInput by remember(inquiryOrder.documentId) {
+        mutableStateOf(
+            inquiryOrder.finalPrice?.let { price ->
+                if (price % 1.0 == 0.0) price.toInt().toString() else price.toString()
+            }.orEmpty()
+        )
+    }
+    var hasCharger by remember(inquiryOrder.documentId) { mutableStateOf(inquiryOrder.hasCharger) }
+    var powersOn by remember(inquiryOrder.documentId) { mutableStateOf(inquiryOrder.powersOn) }
+    var screenIntact by remember(inquiryOrder.documentId) { mutableStateOf(inquiryOrder.screenIntact) }
+    var casingComplete by remember(inquiryOrder.documentId) { mutableStateOf(inquiryOrder.casingComplete) }
+    var physicalNotes by remember(inquiryOrder.documentId) { mutableStateOf(inquiryOrder.physicalNotes.orEmpty()) }
+
+    val normalizedPrice = priceInput.trim().replace(',', '.')
+    val parsedFinalPrice = normalizedPrice.toDoubleOrNull()
+    val isPriceValid = parsedFinalPrice != null && parsedFinalPrice in 0.0..10_000_000.0
+    val isCodeValid = formalCode.trim().startsWith("ORD-") && formalCode.trim().length >= 5
+    val canConfirm = !isSubmitting &&
+        clientName.isNotBlank() &&
+        deviceModel.isNotBlank() &&
+        issueDescription.isNotBlank() &&
+        isCodeValid &&
+        isPriceValid
+
+    Dialog(
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            color = CyberSurface,
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.dp, CyberNeonGreen.copy(alpha = 0.55f)),
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 560.dp)
+                .heightIn(max = 760.dp)
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AssignmentTurnedIn,
+                        contentDescription = null,
+                        tint = CyberNeonGreen,
+                        modifier = Modifier.size(26.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Convertir a Orden Formal",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Surface(
+                                color = CyberAmberContainer,
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = inquiryOrder.orderCode,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = CyberAmber,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                            Text("→", color = CyberCyan, fontWeight = FontWeight.Bold)
+                            Surface(
+                                color = CyberGreenContainer,
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = formalCode.ifBlank { "ORD-XXXX" },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = CyberNeonGreen,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.padding(top = 12.dp))
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedTextField(
+                        value = formalCode,
+                        onValueChange = {
+                            formalCode = it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch == '-' }.take(20)
+                        },
+                        label = { Text("Código formal asignado (ORD-XXXX)") },
+                        singleLine = true,
+                        isError = !isCodeValid,
+                        textStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        trailingIcon = {
+                            IconButton(
+                                onClick = {
+                                    val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+                                    val suffix = (1..4).map { chars[Random.nextInt(chars.length)] }.joinToString("")
+                                    formalCode = "ORD-$suffix"
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = "Generar otro código",
+                                    tint = CyberCyan
+                                )
+                            }
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = CyberCyan,
+                            unfocusedBorderColor = CyberBorder,
+                            focusedContainerColor = CyberSurfaceElevated,
+                            unfocusedContainerColor = CyberSurfaceElevated
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("convert_order_code_input")
+                    )
+
+                    OutlinedTextField(
+                        value = clientName,
+                        onValueChange = { clientName = it.take(80) },
+                        label = { Text("Nombre del cliente") },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = CyberCyan,
+                            unfocusedBorderColor = CyberBorder,
+                            focusedContainerColor = CyberSurfaceElevated,
+                            unfocusedContainerColor = CyberSurfaceElevated
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("convert_order_client_input")
+                    )
+
+                    OutlinedTextField(
+                        value = deviceModel,
+                        onValueChange = { deviceModel = it.take(100) },
+                        label = { Text("Equipo") },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = CyberCyan,
+                            unfocusedBorderColor = CyberBorder,
+                            focusedContainerColor = CyberSurfaceElevated,
+                            unfocusedContainerColor = CyberSurfaceElevated
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("convert_order_device_input")
+                    )
+
+                    OutlinedTextField(
+                        value = issueDescription,
+                        onValueChange = { issueDescription = it.take(500) },
+                        label = { Text("Servicio a realizar") },
+                        placeholder = { Text("Ej. Limpieza interna, cambio de pasta térmica e instalación de SSD") },
+                        minLines = 2,
+                        maxLines = 4,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = CyberCyan,
+                            unfocusedBorderColor = CyberBorder,
+                            focusedContainerColor = CyberSurfaceElevated,
+                            unfocusedContainerColor = CyberSurfaceElevated
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("convert_order_service_input")
+                    )
+
+                    OutlinedTextField(
+                        value = priceInput,
+                        onValueChange = { input ->
+                            val cleaned = input.replace(',', '.')
+                            if (cleaned.count { it == '.' } <= 1 && cleaned.all { it.isDigit() || it == '.' }) {
+                                priceInput = cleaned.take(10)
+                            }
+                        },
+                        label = { Text("Precio Final ($ MXN)") },
+                        placeholder = { Text("Ej. 850.00") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.AttachMoney,
+                                contentDescription = null,
+                                tint = CyberNeonGreen
+                            )
+                        },
+                        singleLine = true,
+                        isError = priceInput.isNotBlank() && !isPriceValid,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = CyberNeonGreen,
+                            unfocusedBorderColor = CyberBorder,
+                            focusedContainerColor = CyberSurfaceElevated,
+                            unfocusedContainerColor = CyberSurfaceElevated
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("convert_order_price_input")
+                    )
+
+                    HorizontalDivider(color = CyberBorder)
+
+                    ReceptionChecklistSection(
+                        hasCharger = hasCharger,
+                        onHasChargerChange = { hasCharger = it },
+                        powersOn = powersOn,
+                        onPowersOnChange = { powersOn = it },
+                        screenIntact = screenIntact,
+                        onScreenIntactChange = { screenIntact = it },
+                        casingComplete = casingComplete,
+                        onCasingCompleteChange = { casingComplete = it },
+                        physicalNotes = physicalNotes,
+                        onPhysicalNotesChange = { physicalNotes = it }
+                    )
+
+                    Text(
+                        text = "Al guardar, se conservará todo el historial de mensajes y el cliente podrá firmar de conformidad en su pantalla.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CyberCyan
+                    )
+                }
+
+                Spacer(modifier = Modifier.padding(top = 14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = onDismiss,
+                        enabled = !isSubmitting
+                    ) {
+                        Text("Cancelar", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Button(
+                        onClick = {
+                            val price = parsedFinalPrice ?: return@Button
+                            onConfirm(
+                                clientName,
+                                deviceModel,
+                                issueDescription,
+                                price,
+                                ReceptionChecklist(
+                                    hasCharger = hasCharger,
+                                    powersOn = powersOn,
+                                    screenIntact = screenIntact,
+                                    casingComplete = casingComplete,
+                                    physicalNotes = physicalNotes,
+                                    clientSignatureData = null
+                                ),
+                                formalCode
+                            )
+                        },
+                        enabled = canConfirm,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CyberNeonGreen,
+                            contentColor = CyberBackground,
+                            disabledContainerColor = CyberBorder,
+                            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        modifier = Modifier.testTag("convert_inquiry_confirm_button")
+                    ) {
+                        if (isSubmitting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = CyberBackground,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Text("Convertir a Orden", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DeleteOrderConfirmationDialog(
+    order: ServiceOrder,
+    isDeleting: Boolean,
+    onDismiss: () -> Unit,
+    onConfirmDelete: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = { if (!isDeleting) onDismiss() },
+        containerColor = CyberSurface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        icon = {
+            Surface(
+                color = CyberErrorContainer,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, CyberError.copy(alpha = 0.55f))
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.DeleteForever,
+                    contentDescription = null,
+                    tint = CyberError,
+                    modifier = Modifier
+                        .padding(10.dp)
+                        .size(28.dp)
+                )
+            }
+        },
+        title = {
+            Text(
+                text = "Eliminar ${order.orderCode}",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "¿Eliminar definitivamente esta orden y todo su historial? Esta acción no se puede deshacer.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Surface(
+                    color = CyberSurfaceElevated,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, CyberBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "${order.clientName} · ${order.deviceModel}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = CyberCyan
+                        )
+                        if (!order.issueDescription.isNullOrBlank()) {
+                            Text(
+                                text = order.issueDescription,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirmDelete,
+                enabled = !isDeleting,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = CyberError,
+                    contentColor = CyberBackground
+                ),
+                modifier = Modifier.testTag("confirm_delete_order_button")
+            ) {
+                if (isDeleting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        color = CyberBackground,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Text("Eliminar", fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isDeleting,
+                modifier = Modifier.testTag("cancel_delete_order_button")
+            ) {
+                Text("Cancelar", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     )

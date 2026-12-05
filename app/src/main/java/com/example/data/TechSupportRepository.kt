@@ -129,6 +129,30 @@ class TechSupportRepository(
         )
     }
 
+    fun observeClientSavedOrders(currentUserId: String): Flow<List<ServiceOrder>> = callbackFlow {
+        require(currentUserId.isNotBlank()) { "Usuario no autenticado." }
+        val registration = db.collection("orders")
+            .whereEqualTo("clientUid", currentUserId)
+            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+                if (error != null) {
+                    if (auth.currentUser?.uid == currentUserId) {
+                        handleFirestoreError(error, OperationType.LIST, "orders")
+                    }
+                    close(error)
+                    return@addSnapshotListener
+                }
+                if (snapshot == null) return@addSnapshotListener
+                val orders = snapshot.toObjects(
+                    ServiceOrder::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                ).sortedByDescending { it.updatedAt ?: it.createdAt ?: Timestamp(0, 0) }
+                trySend(orders)
+            }
+        awaitClose {
+            registration.remove()
+        }
+    }
+
     fun observeOrder(orderId: String): Flow<ServiceOrder?> = flow {
         val uid = requireUserId()
         val normalized = orderId.trim().uppercase()
@@ -413,6 +437,160 @@ class TechSupportRepository(
         return "CONS-${System.currentTimeMillis().toString().takeLast(6)}"
     }
 
+    suspend fun convertInquiryToOrder(
+        order: ServiceOrder,
+        clientName: String,
+        deviceModel: String,
+        issueDescription: String,
+        finalPrice: Double,
+        receptionChecklist: ReceptionChecklist,
+        formalOrderCode: String,
+        technicianName: String
+    ): Result<ServiceOrder> {
+        val docId = order.documentId
+        val docRef = db.collection("orders").document(docId)
+        return try {
+            val uid = requireUserId()
+            val cleanClient = clientName.trim().take(80)
+            val cleanDevice = deviceModel.trim().take(100)
+            val cleanIssue = issueDescription.trim().take(500)
+            val cleanPhysicalNotes = receptionChecklist.physicalNotes.trim().take(300)
+            val cleanCode = normalizeOrderCode(formalOrderCode)
+                ?.let { if (it.startsWith("ORD-")) it else "ORD-$it" }
+                ?: generateUniqueOrderCode()
+
+            require(cleanClient.isNotEmpty()) { "Ingresa el nombre del cliente." }
+            require(cleanDevice.isNotEmpty()) { "Ingresa el modelo del equipo." }
+            require(cleanIssue.isNotEmpty()) { "Describe el servicio a realizar." }
+            require(finalPrice in 0.0..10_000_000.0) { "Ingresa un precio final válido en MXN." }
+            require(cleanCode.length in 5..20 && FORMAL_ORDER_CODE_REGEX.matches(cleanCode)) {
+                "El código formal debe iniciar con ORD- seguido de letras o números."
+            }
+
+            if (cleanCode != docId && db.collection("orders").document(cleanCode).get().await().exists()) {
+                return Result.failure(
+                    IllegalStateException("El código $cleanCode ya existe. Genera uno diferente.")
+                )
+            }
+            val duplicateByCode = db.collection("orders")
+                .whereEqualTo("technicianId", uid)
+                .whereEqualTo("orderCode", cleanCode)
+                .limit(1)
+                .get()
+                .await()
+            if (duplicateByCode.documents.any { it.id != docId }) {
+                return Result.failure(
+                    IllegalStateException("Ya tienes otra orden asignada con el código $cleanCode.")
+                )
+            }
+
+            val targetTechnicianId = if (order.technicianId == WORKSHOP_INQUIRY_TECH_ID) {
+                uid
+            } else {
+                order.technicianId
+            }
+            val formattedPrice = NumberFormat.getCurrencyInstance(Locale("es", "MX")).format(finalPrice)
+            val preview = "Orden formal $cleanCode registrada · $formattedPrice MXN".take(300)
+
+            val updates = mutableMapOf<String, Any?>(
+                "orderCode" to cleanCode,
+                "technicianId" to targetTechnicianId,
+                "isInquiry" to false,
+                "clientName" to cleanClient,
+                "deviceModel" to cleanDevice,
+                "issueDescription" to cleanIssue,
+                "finalPrice" to finalPrice,
+                "hasCharger" to receptionChecklist.hasCharger,
+                "powersOn" to receptionChecklist.powersOn,
+                "screenIntact" to receptionChecklist.screenIntact,
+                "casingComplete" to receptionChecklist.casingComplete,
+                "physicalNotes" to cleanPhysicalNotes.takeIf { it.isNotEmpty() },
+                "serviceStatus" to ServiceStatus.EN_DIAGNOSTICO.key,
+                "lastMessage" to preview,
+                "lastMessageSenderRole" to SenderRole.TECH.key,
+                "unreadByTech" to 0L,
+                "unreadByClient" to FieldValue.increment(1),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.update(updates).await()
+
+            val safeTechName = technicianName.trim().ifBlank { "Técnico" }.take(80)
+            val autoMessageText = buildString {
+                appendLine("📋 Consulta convertida a Orden Formal $cleanCode")
+                appendLine("• Equipo: $cleanDevice")
+                appendLine("• Servicio a realizar: $cleanIssue")
+                appendLine("• Precio acordado: $formattedPrice MXN")
+                appendLine("• Estado actual: En Diagnóstico")
+                append("Ya puedes revisar el checklist de recepción y firmar de conformidad en la parte superior.")
+            }.take(1000)
+
+            val msgRef = docRef.collection("messages").document()
+            val msgPayload = mapOf(
+                "orderId" to docId,
+                "senderUid" to uid,
+                "senderRole" to SenderRole.TECH.key,
+                "senderName" to safeTechName,
+                "type" to MessageType.TEXT.key,
+                "text" to autoMessageText,
+                "technicianId" to targetTechnicianId,
+                "clientUid" to order.clientUid,
+                "createdAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+            msgRef.set(msgPayload).await()
+
+            Result.success(
+                order.copy(
+                    id = docId,
+                    orderCode = cleanCode,
+                    technicianId = targetTechnicianId,
+                    isInquiry = false,
+                    clientName = cleanClient,
+                    deviceModel = cleanDevice,
+                    issueDescription = cleanIssue,
+                    finalPrice = finalPrice,
+                    hasCharger = receptionChecklist.hasCharger,
+                    powersOn = receptionChecklist.powersOn,
+                    screenIntact = receptionChecklist.screenIntact,
+                    casingComplete = receptionChecklist.casingComplete,
+                    physicalNotes = cleanPhysicalNotes.takeIf { it.isNotEmpty() },
+                    serviceStatus = ServiceStatus.EN_DIAGNOSTICO.key,
+                    lastMessage = preview,
+                    lastMessageSenderRole = SenderRole.TECH.key
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteOrderWithMessages(order: ServiceOrder): Result<Unit> {
+        val docId = order.documentId
+        val docRef = db.collection("orders").document(docId)
+        return try {
+            requireUserId()
+            val messagesCollection = docRef.collection("messages")
+            while (true) {
+                val snap = messagesCollection.limit(400).get().await()
+                if (snap.isEmpty) break
+                val batch = db.batch()
+                for (msgDoc in snap.documents) {
+                    batch.delete(msgDoc.reference)
+                }
+                batch.commit().await()
+            }
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun updateOrderDetails(
         order: ServiceOrder,
         clientName: String,
@@ -421,7 +599,7 @@ class TechSupportRepository(
         finalPrice: Double?,
         receptionChecklist: ReceptionChecklist? = null
     ): Result<Unit> {
-        val docRef = db.collection("orders").document(order.orderCode)
+        val docRef = db.collection("orders").document(order.documentId)
         return try {
             requireUserId()
             val cleanClient = clientName.trim().take(80)
@@ -473,7 +651,7 @@ class TechSupportRepository(
         order: ServiceOrder,
         signatureBase64: String
     ): Result<Unit> {
-        val docRef = db.collection("orders").document(order.orderCode)
+        val docRef = db.collection("orders").document(order.documentId)
         return try {
             requireUserId()
             val cleanSignature = signatureBase64.trim()
@@ -513,8 +691,13 @@ class TechSupportRepository(
         val docRef = db.collection("orders").document(normalized)
         return try {
             val uid = requireUserId()
-            val snapshot = docRef.get().await()
-            if (!snapshot.exists()) {
+            val directSnapshot = db.collection("orders").document(normalized).get().await()
+            val snapshot = if (directSnapshot.exists()) {
+                directSnapshot
+            } else {
+                findOrderByCodeField(normalized, uid, currentUserEmail)
+            }
+            if (snapshot == null || !snapshot.exists()) {
                 return Result.failure(
                     NoSuchElementException("No se encontró la orden $normalized. Verifica el código con tu técnico.")
                 )
@@ -525,8 +708,8 @@ class TechSupportRepository(
             ) ?: return Result.failure(IllegalStateException("No se pudo leer la orden $normalized."))
 
             val isAdmin = isShopAdminEmail(currentUserEmail)
-            if (order.clientUid == null && order.technicianId != uid && !isAdmin) {
-                docRef.update(
+            if (order.clientUid.isNullOrBlank() && order.technicianId != uid && !isAdmin) {
+                snapshot.reference.update(
                     mapOf(
                         "clientUid" to uid,
                         "updatedAt" to FieldValue.serverTimestamp()
@@ -543,11 +726,60 @@ class TechSupportRepository(
         }
     }
 
+    private suspend fun findOrderByCodeField(
+        normalizedCode: String,
+        uid: String,
+        currentUserEmail: String?
+    ): DocumentSnapshot? {
+        val byClient = try {
+            db.collection("orders")
+                .whereEqualTo("clientUid", uid)
+                .whereEqualTo("orderCode", normalizedCode)
+                .limit(1)
+                .get()
+                .await()
+                .documents
+                .firstOrNull()
+        } catch (_: Exception) {
+            null
+        }
+        if (byClient != null) return byClient
+
+        if (isShopAdminEmail(currentUserEmail)) {
+            val byAdmin = try {
+                db.collection("orders")
+                    .whereEqualTo("orderCode", normalizedCode)
+                    .limit(1)
+                    .get()
+                    .await()
+                    .documents
+                    .firstOrNull()
+            } catch (_: Exception) {
+                null
+            }
+            if (byAdmin != null) return byAdmin
+        }
+
+        val byTech = try {
+            db.collection("orders")
+                .whereEqualTo("technicianId", uid)
+                .whereEqualTo("orderCode", normalizedCode)
+                .limit(1)
+                .get()
+                .await()
+                .documents
+                .firstOrNull()
+        } catch (_: Exception) {
+            null
+        }
+        return byTech
+    }
+
     suspend fun updateServiceStatus(
         order: ServiceOrder,
         newStatus: ServiceStatus
     ): Result<Unit> {
-        val docRef = db.collection("orders").document(order.orderCode)
+        val docRef = db.collection("orders").document(order.documentId)
         return try {
             requireUserId()
             val preview = "Estado actualizado: ${newStatus.label}".take(300)
@@ -688,8 +920,9 @@ class TechSupportRepository(
         messageId: String,
         status: QuoteStatus
     ): Result<Unit> {
+        val docId = order.documentId
         val msgRef = db.collection("orders")
-            .document(order.orderCode)
+            .document(docId)
             .collection("messages")
             .document(messageId)
         return try {
@@ -701,7 +934,7 @@ class TechSupportRepository(
                 QuoteStatus.RECHAZADA -> "Cliente rechazó la cotización"
                 QuoteStatus.PENDIENTE -> "Cotización pendiente"
             }
-            db.collection("orders").document(order.orderCode).update(
+            db.collection("orders").document(docId).update(
                 mapOf(
                     "lastMessage" to preview,
                     "lastMessageSenderRole" to SenderRole.CLIENT.key,
@@ -723,7 +956,7 @@ class TechSupportRepository(
         val uid = auth.currentUser?.uid ?: return
         try {
             val snapshot = db.collection("orders")
-                .document(order.orderCode)
+                .document(order.documentId)
                 .collection("messages")
                 .whereEqualTo("technicianId", uid)
                 .get()
@@ -756,7 +989,8 @@ class TechSupportRepository(
         paymentClabe: String? = null,
         paymentCard: String? = null
     ): Result<Unit> {
-        val orderRef = db.collection("orders").document(order.orderCode)
+        val docId = order.documentId
+        val orderRef = db.collection("orders").document(docId)
         val msgRef = orderRef.collection("messages").document()
         return try {
             val uid = requireUserId()
@@ -765,7 +999,7 @@ class TechSupportRepository(
             }.take(80)
 
             val payload = mapOf(
-                "orderId" to order.orderCode,
+                "orderId" to docId,
                 "senderUid" to uid,
                 "senderRole" to senderRole.key,
                 "senderName" to safeName,
@@ -996,5 +1230,6 @@ class TechSupportRepository(
 
     companion object {
         private val ORDER_CODE_REGEX = Regex("^[A-Z0-9\\-]+$")
+        private val FORMAL_ORDER_CODE_REGEX = Regex("^ORD-[A-Z0-9\\-]+$")
     }
 }

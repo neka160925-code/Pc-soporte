@@ -248,6 +248,7 @@ private fun AuthenticatedPortal(
     val newlyCreatedOrder by viewModel.newlyCreatedOrder.collectAsStateWithLifecycle()
     val activeOrder by viewModel.activeOrder.collectAsStateWithLifecycle()
     val chatMessagesState by viewModel.chatMessagesState.collectAsStateWithLifecycle()
+    val clientSavedChats by viewModel.clientSavedChats.collectAsStateWithLifecycle()
 
     LaunchedEffect(viewModel) {
         viewModel.uiMessages.collect { message ->
@@ -295,8 +296,10 @@ private fun AuthenticatedPortal(
                         userDisplayName = currentUserName,
                         isVerifying = isVerifyingAccess,
                         errorMessage = accessError,
+                        savedChats = clientSavedChats,
                         onClearError = viewModel::clearAccessError,
                         onSubmitCode = viewModel::submitAccessCode,
+                        onOpenSavedChat = viewModel::submitAccessCode,
                         onStartInquiry = viewModel::startInquiryChat,
                         onSignOutClick = performSignOut
                     )
@@ -335,6 +338,7 @@ private fun AuthenticatedPortal(
                                 onUpdated = onDone
                             )
                         },
+                        onDeleteOrder = { order -> viewModel.deleteOrder(order) },
                         onSaveCatalogService = viewModel::saveCatalogService,
                         onDeleteCatalogService = viewModel::deleteCatalogService,
                         onSavePaymentInfo = viewModel::savePaymentInfo,
@@ -346,7 +350,7 @@ private fun AuthenticatedPortal(
 
                 is PortalRoute.SupportChat -> {
                     SupportChatScreen(
-                        orderCode = currentRoute.orderCode,
+                        orderCode = currentRoute.orderId,
                         order = activeOrder,
                         messagesState = chatMessagesState,
                         catalogState = catalogState,
@@ -354,9 +358,15 @@ private fun AuthenticatedPortal(
                         isTechSession = currentRoute.isTechSession,
                         isBusyAction = isBusyAction,
                         onBackToTechPanel = viewModel::backToTechnicianPanel,
+                        onBackToHome = viewModel::exitClientChatToHome,
                         onSwitchCode = viewModel::switchRoleOrCode,
+                        onRequestSuggestedCode = { viewModel.suggestNextOrderCode() },
                         onUpdateStatus = viewModel::updateServiceStatus,
                         onUpdateOrderDetails = viewModel::updateOrderDetails,
+                        onConvertInquiry = viewModel::convertInquiryToFormalOrder,
+                        onDeleteOrder = { order ->
+                            viewModel.deleteOrder(order, navigateBackIfActive = true)
+                        },
                         onSendText = { order, text ->
                             viewModel.sendTextMessage(order, currentRoute.isTechSession, text)
                         },

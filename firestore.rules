@@ -199,6 +199,7 @@ service cloud.firestore {
       allow list: if isSignedIn() && (
         isShopAdminEmail() ||
         resource.data.technicianId == request.auth.uid ||
+        ('clientUid' in resource.data && resource.data.clientUid == request.auth.uid) ||
         (isTechnician() && resource.data.isInquiry == true)
       );
 
@@ -250,8 +251,6 @@ service cloud.firestore {
       allow update: if isSignedIn() &&
                        isValidId(orderId) &&
                        isValidOrder(incoming()) &&
-                       incoming().orderCode == existing().orderCode &&
-                       incoming().technicianId == existing().technicianId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().keys().hasOnly([
                          'orderCode', 'technicianId', 'clientUid', 'clientName',
@@ -262,6 +261,8 @@ service cloud.firestore {
                          'unreadByTech', 'unreadByClient', 'createdAt', 'updatedAt'
                        ]) && (
                          (isTechnician() &&
+                          incoming().orderCode == existing().orderCode &&
+                          incoming().technicianId == existing().technicianId &&
                           incoming().diff(existing()).affectedKeys().hasOnly([
                             'clientName', 'deviceModel', 'issueDescription', 'finalPrice',
                             'hasCharger', 'powersOn', 'screenIntact', 'casingComplete',
@@ -269,11 +270,30 @@ service cloud.firestore {
                             'serviceStatus', 'lastMessage', 'lastMessageSenderRole',
                             'unreadByTech', 'unreadByClient', 'updatedAt'
                           ])) ||
-                         ((!('clientUid' in existing()) || existing().clientUid == null) &&
+                         (isTechnician() &&
+                          'isInquiry' in existing() &&
+                          existing().isInquiry == true &&
+                          incoming().isInquiry == false &&
+                          incoming().orderCode.matches('^ORD-[A-Z0-9\\-]+$') &&
+                          incoming().serviceStatus == 'EN_DIAGNOSTICO' &&
+                          (incoming().technicianId == existing().technicianId ||
+                           (existing().technicianId == 'WORKSHOP' && incoming().technicianId == request.auth.uid)) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'orderCode', 'technicianId', 'isInquiry',
+                            'clientName', 'deviceModel', 'issueDescription', 'finalPrice',
+                            'hasCharger', 'powersOn', 'screenIntact', 'casingComplete',
+                            'physicalNotes', 'serviceStatus', 'lastMessage', 'lastMessageSenderRole',
+                            'unreadByTech', 'unreadByClient', 'updatedAt'
+                          ])) ||
+                         ((!('clientUid' in existing()) || existing().clientUid == null || existing().clientUid == '') &&
+                          incoming().orderCode == existing().orderCode &&
+                          incoming().technicianId == existing().technicianId &&
                           incoming().clientUid == request.auth.uid &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['clientUid', 'updatedAt'])) ||
                          ('clientUid' in existing() &&
                           existing().clientUid == request.auth.uid &&
+                          incoming().orderCode == existing().orderCode &&
+                          incoming().technicianId == existing().technicianId &&
                           incoming().clientUid == existing().clientUid &&
                           incoming().diff(existing()).affectedKeys().hasOnly([
                             'lastMessage', 'lastMessageSenderRole',
@@ -281,6 +301,8 @@ service cloud.firestore {
                           ])) ||
                          ('clientUid' in existing() &&
                           existing().clientUid == request.auth.uid &&
+                          incoming().orderCode == existing().orderCode &&
+                          incoming().technicianId == existing().technicianId &&
                           incoming().clientUid == existing().clientUid &&
                           (!('clientSignatureData' in existing()) || existing().clientSignatureData == null || existing().clientSignatureData == '') &&
                           incoming().clientSignatureData is string &&
@@ -295,7 +317,7 @@ service cloud.firestore {
                           ]))
                        );
 
-      allow delete: if false;
+      allow delete: if isSignedIn() && isValidId(orderId) && isTechnician();
 
       // --- Subcollection: /orders/{orderId}/messages/{messageId} ---
       match /messages/{messageId} {
@@ -351,7 +373,7 @@ service cloud.firestore {
                             incoming().diff(existing()).affectedKeys().hasOnly(['quoteStatus']))
                          );
 
-        allow delete: if false;
+        allow delete: if isSignedIn() && isValidId(orderId) && isValidId(messageId) && isTechnician();
       }
     }
 

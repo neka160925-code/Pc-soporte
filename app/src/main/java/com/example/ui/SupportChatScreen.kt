@@ -39,9 +39,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.AssignmentTurnedIn
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
@@ -140,9 +142,13 @@ fun SupportChatScreen(
     isTechSession: Boolean,
     isBusyAction: Boolean,
     onBackToTechPanel: () -> Unit,
+    onBackToHome: () -> Unit,
     onSwitchCode: () -> Unit,
+    onRequestSuggestedCode: suspend () -> String,
     onUpdateStatus: (ServiceOrder, ServiceStatus) -> Unit,
     onUpdateOrderDetails: (ServiceOrder, String, String, String, Double?, ReceptionChecklist, () -> Unit) -> Unit,
+    onConvertInquiry: (ServiceOrder, String, String, String, Double, ReceptionChecklist, String, () -> Unit) -> Unit,
+    onDeleteOrder: (ServiceOrder) -> Unit,
     onSendText: (ServiceOrder, String) -> Unit,
     onSendQuote: (ServiceOrder, String, Double, String, () -> Unit) -> Unit,
     onSendPaymentInfo: (ServiceOrder) -> Unit,
@@ -154,8 +160,8 @@ fun SupportChatScreen(
     onDeleteCatalogService: (String) -> Unit,
     onNotifyError: (String) -> Unit
 ) {
-    if (isTechSession) {
-        BackHandler(onBack = onBackToTechPanel)
+    BackHandler {
+        if (isTechSession) onBackToTechPanel() else onBackToHome()
     }
 
     val context = LocalContext.current
@@ -166,6 +172,9 @@ fun SupportChatScreen(
     var messageInput by remember { mutableStateOf("") }
     var showQuoteDialog by remember { mutableStateOf(false) }
     var showEditOrderDialog by remember { mutableStateOf(false) }
+    var showConvertInquiryDialog by remember { mutableStateOf(false) }
+    var suggestedFormalCode by remember { mutableStateOf("ORD-101") }
+    var showDeleteOrderDialog by remember { mutableStateOf(false) }
     var showClientSignatureDialog by remember { mutableStateOf(false) }
     var showClientPaymentDialog by remember { mutableStateOf(false) }
     var showClientSummaryDialog by remember { mutableStateOf(false) }
@@ -313,31 +322,47 @@ fun SupportChatScreen(
         topBar = {
             TopAppBar(
                 navigationIcon = {
-                    if (isTechSession) {
-                        IconButton(
-                            onClick = onBackToTechPanel,
-                            modifier = Modifier.testTag("chat_back_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Volver al panel",
-                                tint = MaterialTheme.colorScheme.onBackground
-                            )
-                        }
+                    IconButton(
+                        onClick = {
+                            if (isTechSession) onBackToTechPanel() else onBackToHome()
+                        },
+                        modifier = Modifier.testTag("chat_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = if (isTechSession) "Volver al panel" else "Volver al inicio",
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
                     }
                 },
                 title = {
+                    val displayCode = order?.orderCode ?: orderCode
+                    val isInquiryOrder = order?.isInquiry == true ||
+                        displayCode.startsWith("CONS-", ignoreCase = true)
+                    val codeAccent = if (isInquiryOrder) CyberAmber else CyberCyan
+                    val codeContainer = if (isInquiryOrder) CyberAmberContainer else CyberCyanContainer
                     Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = order?.orderCode ?: orderCode,
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontFamily = MaterialTheme.typography.labelMedium.fontFamily,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = CyberCyan
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Surface(
+                                color = codeContainer,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, codeAccent.copy(alpha = 0.7f))
+                            ) {
+                                Text(
+                                    text = displayCode,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = codeAccent,
+                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                        .testTag("chat_topbar_order_code")
+                                )
+                            }
                             Text(
                                 text = if (isTechSession) {
                                     order?.clientName ?: ""
@@ -347,7 +372,8 @@ fun SupportChatScreen(
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onBackground,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                         }
                         if (order != null) {
@@ -362,6 +388,43 @@ fun SupportChatScreen(
                     }
                 },
                 actions = {
+                    if (isTechSession && order != null && order.isInquiry) {
+                        Surface(
+                            onClick = {
+                                scope.launch {
+                                    suggestedFormalCode = onRequestSuggestedCode()
+                                    showConvertInquiryDialog = true
+                                }
+                            },
+                            color = CyberNeonGreen,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .padding(end = 2.dp)
+                                .testTag("top_bar_convert_inquiry_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AssignmentTurnedIn,
+                                    contentDescription = "Convertir a Orden",
+                                    tint = CyberBackground,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Convertir a Orden",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = CyberBackground,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                     if (!isTechSession && order != null && paymentInfo?.hasCompleteBankDetails() == true) {
                         Surface(
                             onClick = { showClientPaymentDialog = true },
@@ -395,7 +458,7 @@ fun SupportChatScreen(
                             }
                         }
                     }
-                    if (order != null) {
+                    if (order != null && !(isTechSession && order.isInquiry)) {
                         IconButton(
                             onClick = {
                                 if (paymentInfo?.hasCompleteBankDetails() == true) {
@@ -413,6 +476,18 @@ fun SupportChatScreen(
                                 imageVector = Icons.Filled.Share,
                                 contentDescription = "Compartir Orden",
                                 tint = CyberCyan
+                            )
+                        }
+                    }
+                    if (isTechSession && order != null) {
+                        IconButton(
+                            onClick = { showDeleteOrderDialog = true },
+                            modifier = Modifier.testTag("chat_delete_order_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Delete,
+                                contentDescription = "Eliminar orden",
+                                tint = CyberError.copy(alpha = 0.85f)
                             )
                         }
                     }
@@ -1042,6 +1117,40 @@ fun SupportChatScreen(
             onDismiss = { showClientSummaryDialog = false }
         )
     }
+
+    if (showConvertInquiryDialog && isTechSession && order != null && order.isInquiry) {
+        ConvertInquiryToOrderDialog(
+            inquiryOrder = order,
+            suggestedFormalCode = suggestedFormalCode,
+            isSubmitting = isBusyAction,
+            onDismiss = { showConvertInquiryDialog = false },
+            onConfirm = { clientName, deviceModel, issueDesc, finalPrice, checklist, formalOrderCode ->
+                onConvertInquiry(
+                    order,
+                    clientName,
+                    deviceModel,
+                    issueDesc,
+                    finalPrice,
+                    checklist,
+                    formalOrderCode
+                ) {
+                    showConvertInquiryDialog = false
+                }
+            }
+        )
+    }
+
+    if (showDeleteOrderDialog && isTechSession && order != null) {
+        DeleteOrderConfirmationDialog(
+            order = order,
+            isDeleting = isBusyAction,
+            onDismiss = { showDeleteOrderDialog = false },
+            onConfirmDelete = {
+                showDeleteOrderDialog = false
+                onDeleteOrder(order)
+            }
+        )
+    }
 }
 
 @Composable
@@ -1145,7 +1254,7 @@ private fun ClientReadOnlyStatusStrip(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-            } else {
+            } else if (order.hasClientSignature) {
                 Surface(
                     onClick = onOpenOrderSummary,
                     color = CyberGreenContainer.copy(alpha = 0.45f),
@@ -1181,6 +1290,39 @@ private fun ClientReadOnlyStatusStrip(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        Text(
+                            text = "Ver ficha",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CyberCyan
+                        )
+                    }
+                }
+            } else {
+                Surface(
+                    onClick = onOpenOrderSummary,
+                    color = CyberAmberContainer.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, CyberAmber.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("client_inquiry_pending_conversion_chip")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Consulta previa · Sin orden formal asignada",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = CyberAmber,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Ver ficha",
                             style = MaterialTheme.typography.labelSmall,
