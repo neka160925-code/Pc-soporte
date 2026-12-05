@@ -37,7 +37,7 @@ object GitHubReleaseChecker {
                 connectTimeout = 6000
                 readTimeout = 6000
                 setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "TechSoporte-Android")
+                setRequestProperty("User-Agent", "SoporteGL-Android")
             }
 
             if (connection.responseCode !in 200..299) {
@@ -69,7 +69,7 @@ object GitHubReleaseChecker {
 
             val title = json.optString("name", tagName).trim().ifBlank { tagName }
             val notes = json.optString("body", "").trim()
-                .ifBlank { "Mejoras de estabilidad, rendimiento y correcciones generales en TechSoporte." }
+                .ifBlank { "Mejoras de estabilidad, rendimiento y correcciones generales en SoporteGL." }
 
             GitHubReleaseInfo(
                 tagName = tagName,

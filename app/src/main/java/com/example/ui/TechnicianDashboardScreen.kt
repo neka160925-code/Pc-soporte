@@ -753,46 +753,25 @@ private fun OrderSummaryCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
+                val codeAccent = if (order.isInquiry) CyberAmber else CyberCyan
+                Surface(
+                    color = CyberSurfaceElevated,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, codeAccent.copy(alpha = 0.5f))
                 ) {
-                    val codeAccent = if (order.isInquiry) CyberAmber else CyberCyan
-                    Surface(
-                        color = CyberSurfaceElevated,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, codeAccent.copy(alpha = 0.5f))
-                    ) {
-                        Text(
-                            text = order.orderCode,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = codeAccent,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                        )
-                    }
-                    if (order.isInquiry) {
-                        Surface(
-                            color = CyberAmberContainer,
-                            shape = RoundedCornerShape(50),
-                            border = BorderStroke(1.dp, CyberAmber.copy(alpha = 0.75f)),
-                            modifier = Modifier.testTag("inquiry_badge_${order.orderCode}")
-                        ) {
-                            Text(
-                                text = "CONSULTA",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = CyberAmber,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                    } else {
-                        ServiceStatusBadge(status = order.statusEnum)
-                    }
+                    Text(
+                        text = order.orderCode,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = codeAccent,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (order.finalPrice != null) {
                         Surface(
@@ -804,6 +783,8 @@ private fun OrderSummaryCard(
                                 text = formatMxnPrice(order.finalPrice),
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = CyberNeonGreen,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
@@ -811,17 +792,43 @@ private fun OrderSummaryCard(
 
                     IconButton(
                         onClick = onDeleteClick,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .testTag("delete_order_${order.orderCode}")
+                        modifier = Modifier.testTag("delete_order_${order.orderCode}")
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Delete,
                             contentDescription = "Eliminar orden ${order.orderCode}",
                             tint = CyberError.copy(alpha = 0.85f),
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (order.isInquiry) {
+                    Surface(
+                        color = CyberAmberContainer,
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, CyberAmber.copy(alpha = 0.75f)),
+                        modifier = Modifier.testTag("inquiry_badge_${order.orderCode}")
+                    ) {
+                        Text(
+                            text = "CONSULTA",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = CyberAmber,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                } else {
+                    ServiceStatusBadge(status = order.statusEnum)
                 }
             }
 

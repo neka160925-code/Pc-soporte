@@ -45,7 +45,7 @@ object NotificationHelper {
 
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Mensajes y actualizaciones TechSoporte",
+            "Mensajes y actualizaciones SoporteGL",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
             description = "Alertas en tiempo real de mensajes del técnico, clientes y estado de reparación."

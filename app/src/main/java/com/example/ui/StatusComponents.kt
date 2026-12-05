@@ -114,7 +114,9 @@ fun ServiceStatusBadge(
             Text(
                 text = status.label,
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = style.color
+                color = style.color,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }
@@ -264,7 +266,7 @@ fun shareFullOrderSummary(
     ).joinToString(" | ")
 
     val message = buildString {
-        appendLine("TechSoporte Lab — Resumen de Orden de Servicio")
+        appendLine("SoporteGL — Resumen de Orden de Servicio")
         appendLine()
         appendLine("Código de Orden: ${order.orderCode}")
         appendLine("Cliente: ${order.clientName}")
@@ -292,13 +294,13 @@ fun shareFullOrderSummary(
             }
         }
         appendLine()
-        appendLine("Descarga la app TechSoporte para seguir tu orden en vivo:")
+        appendLine("Descarga la app SoporteGL para seguir tu orden en vivo:")
         append(downloadUrl)
     }
 
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, "TechSoporte Lab - Orden ${order.orderCode}")
+        putExtra(Intent.EXTRA_SUBJECT, "SoporteGL - Orden ${order.orderCode}")
         putExtra(Intent.EXTRA_TEXT, message)
     }
     context.startActivity(Intent.createChooser(intent, "Compartir Orden ${order.orderCode}"))

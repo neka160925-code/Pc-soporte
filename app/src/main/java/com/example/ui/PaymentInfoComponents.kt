@@ -171,7 +171,7 @@ fun PaymentInfoConfigDialog(
                         value = beneficiaryName,
                         onValueChange = { beneficiaryName = it.take(80) },
                         label = { Text("Nombre del Beneficiario") },
-                        placeholder = { Text("Ej. Gabriel López / TechSoporte Lab") },
+                        placeholder = { Text("Ej. Gabriel López / SoporteGL") },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Filled.Person,

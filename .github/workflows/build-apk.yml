@@ -87,6 +87,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
-          name: TechSoporte v1.0.${{ github.run_number }}
-          body: "Nueva actualización automática de TechSoporte."
+          name: SoporteGL v1.0.${{ github.run_number }}
+          body: "Nueva actualización automática de SoporteGL."
           files: app/build/outputs/apk/debug/app-debug.apk

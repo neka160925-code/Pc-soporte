@@ -1186,7 +1186,7 @@ fun shareVisualOrderReceipt(
     val headerRect = RectF(48f, 48f, width - 48f, 220f)
     canvas.drawRoundRect(headerRect, 28f, 28f, cardPaint)
     canvas.drawRoundRect(headerRect, 28f, 28f, cyanBorderPaint)
-    canvas.drawText("TechSoporte Lab", 84f, 124f, titlePaint)
+    canvas.drawText("SoporteGL", 84f, 124f, titlePaint)
     canvas.drawText("COMPROBANTE DIGITAL DE RECEPCIÓN", 84f, 174f, subtitlePaint)
 
     val codeBadge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1347,10 +1347,10 @@ fun shareVisualOrderReceipt(
     val shareIntent = Intent(Intent.ACTION_SEND).apply {
         type = "image/png"
         putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_SUBJECT, "Comprobante TechSoporte Lab - ${order.orderCode}")
+        putExtra(Intent.EXTRA_SUBJECT, "Comprobante SoporteGL - ${order.orderCode}")
         putExtra(
             Intent.EXTRA_TEXT,
-            "Comprobante de recepción TechSoporte Lab (${order.orderCode}) — ${buildAppDownloadUrl(context)}"
+            "Comprobante de recepción SoporteGL (${order.orderCode}) — ${buildAppDownloadUrl(context)}"
         )
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }

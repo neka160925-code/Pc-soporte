@@ -1,5 +1,5 @@
 {
-  "name": "TechSoporte",
+  "name": "SoporteGL",
   "description": "Soporte técnico y mensajería en tiempo real para taller de servicios de computación conectado a Firebase Firestore.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

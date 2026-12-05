@@ -165,7 +165,7 @@ fun RoleAccessScreen(
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.img_app_icon_foreground),
-                        contentDescription = "Logo de TechSoporte",
+                        contentDescription = "Logo de SoporteGL",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(68.dp)

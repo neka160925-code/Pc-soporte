@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "TechSoporte"
+rootProject.name = "SoporteGL"
 
 include(":app")
