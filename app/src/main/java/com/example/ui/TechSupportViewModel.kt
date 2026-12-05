@@ -633,6 +633,25 @@ class TechSupportViewModel(
         }
     }
 
+    fun submitClientSignature(order: ServiceOrder, signatureBase64: String) {
+        viewModelScope.launch {
+            _isBusyAction.value = true
+            val result = repository.submitClientSignature(
+                order = order,
+                signatureBase64 = signatureBase64
+            )
+            _isBusyAction.value = false
+            result.fold(
+                onSuccess = {
+                    _uiMessages.tryEmit("✅ Orden firmada y confirmada.")
+                },
+                onFailure = { error ->
+                    _uiMessages.tryEmit(error.localizedMessage ?: "No se pudo guardar tu firma.")
+                }
+            )
+        }
+    }
+
     fun emitNotice(message: String) {
         _uiMessages.tryEmit(message)
     }

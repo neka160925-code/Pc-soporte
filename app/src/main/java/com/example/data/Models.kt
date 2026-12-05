@@ -89,6 +89,7 @@ data class ServiceOrder(
     val casingComplete: Boolean = false,
     val physicalNotes: String? = null,
     val clientSignatureData: String? = null,
+    @ServerTimestamp val signedAt: Timestamp? = null,
     val serviceStatus: String = ServiceStatus.EN_DIAGNOSTICO.key,
     val lastMessage: String = "",
     val lastMessageSenderRole: String = SenderRole.TECH.key,
@@ -99,6 +100,9 @@ data class ServiceOrder(
 ) {
     val statusEnum: ServiceStatus
         get() = ServiceStatus.fromKey(serviceStatus)
+
+    val hasClientSignature: Boolean
+        get() = !clientSignatureData.isNullOrBlank()
 }
 
 @Keep

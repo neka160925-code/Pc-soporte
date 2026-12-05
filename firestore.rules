@@ -78,6 +78,7 @@ service cloud.firestore {
              (!('casingComplete' in data) || data.casingComplete is bool) &&
              (!('physicalNotes' in data) || data.physicalNotes == null || (data.physicalNotes is string && data.physicalNotes.size() <= 300)) &&
              (!('clientSignatureData' in data) || data.clientSignatureData == null || (data.clientSignatureData is string && data.clientSignatureData.size() <= 150000)) &&
+             (!('signedAt' in data) || data.signedAt == null || (data.signedAt is timestamp && data.signedAt <= request.time)) &&
              isValidServiceStatus(data.serviceStatus) &&
              data.lastMessage is string &&
              data.lastMessage.size() <= 300 &&
@@ -202,7 +203,7 @@ service cloud.firestore {
                          'orderCode', 'technicianId', 'clientUid', 'clientName',
                          'deviceModel', 'issueDescription', 'finalPrice',
                          'hasCharger', 'powersOn', 'screenIntact', 'casingComplete',
-                         'physicalNotes', 'clientSignatureData', 'serviceStatus',
+                         'physicalNotes', 'clientSignatureData', 'signedAt', 'serviceStatus',
                          'lastMessage', 'lastMessageSenderRole',
                          'unreadByTech', 'unreadByClient', 'createdAt', 'updatedAt'
                        ]) &&
@@ -218,7 +219,7 @@ service cloud.firestore {
                          'orderCode', 'technicianId', 'clientUid', 'clientName',
                          'deviceModel', 'issueDescription', 'finalPrice',
                          'hasCharger', 'powersOn', 'screenIntact', 'casingComplete',
-                         'physicalNotes', 'clientSignatureData', 'serviceStatus',
+                         'physicalNotes', 'clientSignatureData', 'signedAt', 'serviceStatus',
                          'lastMessage', 'lastMessageSenderRole',
                          'unreadByTech', 'unreadByClient', 'createdAt', 'updatedAt'
                        ]) && (
@@ -226,7 +227,7 @@ service cloud.firestore {
                           incoming().diff(existing()).affectedKeys().hasOnly([
                             'clientName', 'deviceModel', 'issueDescription', 'finalPrice',
                             'hasCharger', 'powersOn', 'screenIntact', 'casingComplete',
-                            'physicalNotes', 'clientSignatureData',
+                            'physicalNotes', 'clientSignatureData', 'signedAt',
                             'serviceStatus', 'lastMessage', 'lastMessageSenderRole',
                             'unreadByTech', 'unreadByClient', 'updatedAt'
                           ])) ||
@@ -237,6 +238,20 @@ service cloud.firestore {
                           existing().clientUid == request.auth.uid &&
                           incoming().clientUid == existing().clientUid &&
                           incoming().diff(existing()).affectedKeys().hasOnly([
+                            'lastMessage', 'lastMessageSenderRole',
+                            'unreadByTech', 'unreadByClient', 'updatedAt'
+                          ])) ||
+                         ('clientUid' in existing() &&
+                          existing().clientUid == request.auth.uid &&
+                          incoming().clientUid == existing().clientUid &&
+                          (!('clientSignatureData' in existing()) || existing().clientSignatureData == null || existing().clientSignatureData == '') &&
+                          incoming().clientSignatureData is string &&
+                          incoming().clientSignatureData.size() >= 20 &&
+                          incoming().clientSignatureData.size() <= 150000 &&
+                          incoming().signedAt is timestamp &&
+                          incoming().signedAt <= request.time &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'clientSignatureData', 'signedAt',
                             'lastMessage', 'lastMessageSenderRole',
                             'unreadByTech', 'unreadByClient', 'updatedAt'
                           ]))

@@ -138,6 +138,7 @@ fun SupportChatScreen(
     onSendPaymentInfo: (ServiceOrder) -> Unit,
     onSendImage: (ServiceOrder, String, String) -> Unit,
     onRespondToQuote: (ServiceOrder, String, QuoteStatus) -> Unit,
+    onConfirmClientSignature: (ServiceOrder, String) -> Unit,
     onRequestCatalogService: (ServiceOrder, ServiceCatalogItem) -> Unit,
     onSaveCatalogService: (ServiceCatalogItem, () -> Unit) -> Unit,
     onDeleteCatalogService: (String) -> Unit,
@@ -227,9 +228,16 @@ fun SupportChatScreen(
     )
 
     val messages = (messagesState as? UiState.Success)?.data.orEmpty()
+    val requiresClientSignature = !isTechSession && order != null && !order.hasClientSignature
 
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
+    LaunchedEffect(order?.orderCode, requiresClientSignature) {
+        if (requiresClientSignature) {
+            listState.scrollToItem(0)
+        }
+    }
+
+    LaunchedEffect(messages.size, requiresClientSignature) {
+        if (!requiresClientSignature && messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.lastIndex)
         }
     }
@@ -598,7 +606,29 @@ fun SupportChatScreen(
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            if (order != null) {
+                            if (requiresClientSignature && order != null) {
+                                item(key = "remote_client_signature_card") {
+                                    RemoteOrderSignatureCard(
+                                        order = order,
+                                        isSubmitting = isBusyAction,
+                                        onConfirmSignature = { encoded ->
+                                            onConfirmClientSignature(order, encoded)
+                                        }
+                                    )
+                                }
+                                if (paymentInfo != null && paymentInfo.hasCompleteBankDetails()) {
+                                    item(key = "client_payment_info_pending_sig") {
+                                        PaymentTransferCard(
+                                            bankName = paymentInfo.bankName,
+                                            beneficiaryName = paymentInfo.beneficiaryName,
+                                            clabe = paymentInfo.clabe,
+                                            cardNumber = paymentInfo.cardNumber,
+                                            onClabeCopied = onNotifyError,
+                                            modifier = Modifier.testTag("client_payment_transfer_card")
+                                        )
+                                    }
+                                }
+                            } else if (order != null) {
                                 item(key = "order_summary_pin") {
                                     OrderPinnedSummaryCard(
                                         order = order,

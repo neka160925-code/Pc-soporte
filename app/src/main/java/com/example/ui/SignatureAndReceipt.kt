@@ -115,7 +115,7 @@ fun ReceptionChecklistSection(
 
         ChecklistToggleRow(
             icon = Icons.Filled.BatteryChargingFull,
-            label = "Incluye cargador / eliminador",
+            label = "Incluye cargador",
             checked = hasCharger,
             onCheckedChange = onHasChargerChange,
             testTag = "checklist_charger"
@@ -136,7 +136,7 @@ fun ReceptionChecklistSection(
         )
         ChecklistToggleRow(
             icon = Icons.Filled.BuildCircle,
-            label = "Carcasa y tornillos completos",
+            label = "Tornillos completos",
             checked = casingComplete,
             onCheckedChange = onCasingCompleteChange,
             testTag = "checklist_casing_complete"
@@ -393,10 +393,6 @@ fun ReceptionReceiptBlock(
     order: ServiceOrder,
     modifier: Modifier = Modifier
 ) {
-    val signatureBitmap = remember(order.clientSignatureData) {
-        order.clientSignatureData?.let { ImageCompression.decodeBase64ToImageBitmap(it) }
-    }
-
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -405,10 +401,10 @@ fun ReceptionReceiptBlock(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            ChecklistStatusPill("Cargador", order.hasCharger)
-            ChecklistStatusPill("Enciende", order.powersOn)
-            ChecklistStatusPill("Pantalla OK", order.screenIntact)
-            ChecklistStatusPill("Carcasa completa", order.casingComplete)
+            ChecklistStatusPill("Incluye cargador", order.hasCharger)
+            ChecklistStatusPill("Equipo enciende", order.powersOn)
+            ChecklistStatusPill("Pantalla sin estrelladuras", order.screenIntact)
+            ChecklistStatusPill("Tornillos completos", order.casingComplete)
         }
 
         if (!order.physicalNotes.isNullOrBlank()) {
@@ -419,44 +415,309 @@ fun ReceptionReceiptBlock(
             )
         }
 
-        if (signatureBitmap != null) {
+        if (order.hasClientSignature) {
+            SignedOrderStampBanner(
+                order = order,
+                showSignatureImage = true,
+                compact = false
+            )
+        } else {
             Surface(
-                color = CyberBackground,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.55f)),
+                color = CyberAmberContainer,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, CyberAmber.copy(alpha = 0.45f)),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("order_signature_preview")
+                    .testTag("order_signature_pending_badge")
             ) {
-                Column(modifier = Modifier.padding(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Filled.Verified,
-                            contentDescription = null,
-                            tint = CyberNeonGreen,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Comprobante de Recepción · Firma del Cliente",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = CyberCyan
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "⏳ Pendiente de firma del cliente",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = CyberAmber,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun SignedOrderStampBanner(
+    order: ServiceOrder,
+    showSignatureImage: Boolean = true,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val signatureBitmap = remember(order.clientSignatureData) {
+        order.clientSignatureData?.let { ImageCompression.decodeBase64ToImageBitmap(it) }
+    }
+    val signedTimestampText = remember(order.signedAt, order.updatedAt, order.createdAt) {
+        formatSignedDateTime(order.signedAt ?: order.updatedAt ?: order.createdAt)
+    }
+
+    Surface(
+        color = CyberGreenContainer.copy(alpha = 0.55f),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, CyberNeonGreen.copy(alpha = 0.65f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("order_signature_preview")
+    ) {
+        Column(modifier = Modifier.padding(if (compact) 8.dp else 10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Verified,
+                        contentDescription = null,
+                        tint = CyberNeonGreen,
+                        modifier = Modifier.size(if (compact) 14.dp else 16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "✅ Orden Firmada por el Cliente",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = CyberNeonGreen
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "Confirmada el $signedTimestampText",
+                style = MaterialTheme.typography.labelSmall,
+                color = CyberCyan
+            )
+            if (showSignatureImage && signatureBitmap != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    color = CyberBackground,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Image(
                         bitmap = signatureBitmap,
                         contentDescription = "Firma digital del cliente",
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(86.dp)
+                            .height(if (compact) 58.dp else 86.dp)
                             .clip(RoundedCornerShape(8.dp))
+                            .padding(4.dp)
                     )
                 }
             }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun RemoteOrderSignatureCard(
+    order: ServiceOrder,
+    isSubmitting: Boolean,
+    onConfirmSignature: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var signatureStrokes by remember(order.orderCode) { mutableStateOf<List<List<Offset>>>(emptyList()) }
+    var signatureCanvasSize by remember(order.orderCode) { mutableStateOf(IntSize.Zero) }
+    val hasStroke = signatureStrokes.isNotEmpty()
+    val priceText = order.finalPrice?.let { formatMxnPrice(it) } ?: "Por definir / En cotización"
+
+    Surface(
+        color = CyberSurface,
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.5.dp, CyberCyan.copy(alpha = 0.85f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("remote_order_signature_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    color = CyberAmberContainer,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, CyberAmber.copy(alpha = 0.5f))
+                ) {
+                    Text(
+                        text = "RECEPCIÓN POR CONFIRMAR",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = CyberAmber,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+                Text(
+                    text = order.orderCode,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = CyberCyan
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Revisa y Firma tu Orden",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Verifica el resumen de recepción de tu equipo, el checklist físico y el precio antes de firmar.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Surface(
+                color = CyberSurfaceElevated,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, CyberBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Equipo: ${order.deviceModel}",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (!order.issueDescription.isNullOrBlank()) {
+                        Text(
+                            text = "Servicio: ${order.issueDescription}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Surface(
+                        color = CyberGreenContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, CyberNeonGreen.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Precio Final",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = priceText,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = CyberNeonGreen
+                            )
+                        }
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Checklist de Recepción Física",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = CyberCyan
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ChecklistStatusPill("Incluye cargador", order.hasCharger)
+                    ChecklistStatusPill("Equipo enciende", order.powersOn)
+                    ChecklistStatusPill("Pantalla sin estrelladuras", order.screenIntact)
+                    ChecklistStatusPill("Tornillos completos", order.casingComplete)
+                }
+                if (!order.physicalNotes.isNullOrBlank()) {
+                    Text(
+                        text = "Obs. físicas: ${order.physicalNotes}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            SignaturePadCard(
+                strokes = signatureStrokes,
+                existingSignatureBase64 = null,
+                canvasSize = signatureCanvasSize,
+                onCanvasSizeChanged = { signatureCanvasSize = it },
+                onAddStroke = { stroke ->
+                    signatureStrokes = signatureStrokes + listOf(stroke)
+                },
+                onClearSignature = {
+                    signatureStrokes = emptyList()
+                }
+            )
+
+            androidx.compose.material3.Button(
+                onClick = {
+                    val encoded = encodeSignatureStrokesToBase64(
+                        strokes = signatureStrokes,
+                        canvasSize = signatureCanvasSize
+                    )
+                    if (!encoded.isNullOrBlank()) {
+                        onConfirmSignature(encoded)
+                    }
+                },
+                enabled = hasStroke && !isSubmitting,
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = CyberNeonGreen,
+                    contentColor = CyberBackground,
+                    disabledContainerColor = CyberSurfaceElevated,
+                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                ),
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 13.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("client_confirm_sign_button")
+            ) {
+                if (isSubmitting) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = CyberBackground,
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Guardando firma...", fontWeight = FontWeight.Bold)
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.Verified,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Confirmar y Firmar Orden",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+            }
+        }
+    }
+}
+
+fun formatSignedDateTime(timestamp: com.google.firebase.Timestamp?): String {
+    if (timestamp == null) return "Fecha registrada"
+    val sdf = SimpleDateFormat("dd/MM/yyyy · HH:mm 'hrs'", Locale("es", "MX"))
+    return sdf.format(timestamp.toDate())
 }
 
 @Composable
@@ -663,10 +924,10 @@ fun shareVisualOrderReceipt(
     canvas.drawText("CHECKLIST DE INSPECCIÓN FÍSICA", 84f, 728f, subtitlePaint)
 
     val checklistItems = listOf(
-        "Incluye cargador / eliminador" to order.hasCharger,
+        "Incluye cargador" to order.hasCharger,
         "Equipo enciende" to order.powersOn,
         "Pantalla sin estrelladuras" to order.screenIntact,
-        "Carcasa y tornillos completos" to order.casingComplete
+        "Tornillos completos" to order.casingComplete
     )
     var cy = 786f
     checklistItems.forEach { (itemLabel, ok) ->
@@ -697,7 +958,12 @@ fun shareVisualOrderReceipt(
     val sigBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = elevatedColor }
     canvas.drawRoundRect(sigRect, 28f, 28f, sigBgPaint)
     canvas.drawRoundRect(sigRect, 28f, 28f, cyanBorderPaint)
-    canvas.drawText("FIRMA DE CONFORMIDAD DEL CLIENTE", 84f, 1106f, subtitlePaint)
+    val sigHeader = if (order.hasClientSignature) {
+        "FIRMA DE CONFORMIDAD · ${formatSignedDateTime(order.signedAt ?: order.updatedAt ?: order.createdAt)}"
+    } else {
+        "FIRMA DE CONFORMIDAD DEL CLIENTE"
+    }
+    canvas.drawText(sigHeader, 84f, 1106f, subtitlePaint)
 
     val decodedSig = order.clientSignatureData?.let { b64 ->
         try {
@@ -713,7 +979,7 @@ fun shareVisualOrderReceipt(
         canvas.drawBitmap(decodedSig, null, targetRect, null)
         decodedSig.recycle()
     } else {
-        canvas.drawText("Sin firma registrada", 84f, 1230f, labelPaint)
+        canvas.drawText("Pendiente de firma del cliente", 84f, 1230f, labelPaint)
     }
 
     // Payment Transfer Box (optional)

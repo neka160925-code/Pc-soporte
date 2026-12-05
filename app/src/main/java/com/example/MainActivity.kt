@@ -367,6 +367,7 @@ private fun AuthenticatedPortal(
                             viewModel.sendImageMessage(order, currentRoute.isTechSession, caption, b64)
                         },
                         onRespondToQuote = viewModel::respondToQuote,
+                        onConfirmClientSignature = viewModel::submitClientSignature,
                         onRequestCatalogService = { order, service ->
                             viewModel.requestCatalogServiceInChat(order, currentRoute.isTechSession, service)
                         },

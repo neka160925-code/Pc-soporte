@@ -257,10 +257,10 @@ fun shareFullOrderSummary(
         ?: "Por definir / En cotización"
     val downloadUrl = buildAppDownloadUrl(context)
     val checklistSummary = listOf(
-        "Cargador: ${if (order.hasCharger) "Sí" else "No"}",
-        "Enciende: ${if (order.powersOn) "Sí" else "No"}",
-        "Pantalla OK: ${if (order.screenIntact) "Sí" else "No"}",
-        "Carcasa completa: ${if (order.casingComplete) "Sí" else "No"}"
+        "Incluye cargador: ${if (order.hasCharger) "Sí" else "No"}",
+        "Equipo enciende: ${if (order.powersOn) "Sí" else "No"}",
+        "Pantalla sin estrelladuras: ${if (order.screenIntact) "Sí" else "No"}",
+        "Tornillos completos: ${if (order.casingComplete) "Sí" else "No"}"
     ).joinToString(" | ")
 
     val message = buildString {
@@ -276,8 +276,8 @@ fun shareFullOrderSummary(
         if (!order.physicalNotes.isNullOrBlank()) {
             appendLine("Observaciones físicas: ${order.physicalNotes}")
         }
-        if (!order.clientSignatureData.isNullOrBlank()) {
-            appendLine("Firma digital del cliente: Registrada")
+        if (order.hasClientSignature) {
+            appendLine("✅ Orden Firmada por el Cliente (${formatSignedDateTime(order.signedAt ?: order.updatedAt ?: order.createdAt)})")
         }
         if (includePaymentInfo && paymentInfo != null && paymentInfo.hasCompleteBankDetails()) {
             appendLine()

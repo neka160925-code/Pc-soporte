@@ -231,6 +231,7 @@ class TechSupportRepository(
                 "casingComplete" to receptionChecklist.casingComplete,
                 "physicalNotes" to cleanPhysicalNotes.takeIf { it.isNotEmpty() },
                 "clientSignatureData" to cleanSignature,
+                "signedAt" to if (cleanSignature != null) FieldValue.serverTimestamp() else null,
                 "serviceStatus" to ServiceStatus.EN_DIAGNOSTICO.key,
                 "lastMessage" to initialSummary,
                 "lastMessageSenderRole" to SenderRole.TECH.key,
@@ -256,6 +257,7 @@ class TechSupportRepository(
                 casingComplete = receptionChecklist.casingComplete,
                 physicalNotes = cleanPhysicalNotes.takeIf { it.isNotEmpty() },
                 clientSignatureData = cleanSignature,
+                signedAt = if (cleanSignature != null) Timestamp.now() else null,
                 serviceStatus = ServiceStatus.EN_DIAGNOSTICO.key,
                 lastMessage = initialSummary,
                 lastMessageSenderRole = SenderRole.TECH.key,
@@ -310,9 +312,45 @@ class TechSupportRepository(
                 updates["casingComplete"] = receptionChecklist.casingComplete
                 updates["physicalNotes"] = cleanPhysicalNotes.takeIf { it.isNotEmpty() }
                 updates["clientSignatureData"] = cleanSignature
+                if (cleanSignature == null) {
+                    updates["signedAt"] = null
+                } else if (cleanSignature != order.clientSignatureData) {
+                    updates["signedAt"] = FieldValue.serverTimestamp()
+                }
             }
 
             docRef.update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun submitClientSignature(
+        order: ServiceOrder,
+        signatureBase64: String
+    ): Result<Unit> {
+        val docRef = db.collection("orders").document(order.orderCode)
+        return try {
+            requireUserId()
+            val cleanSignature = signatureBase64.trim()
+            require(cleanSignature.length in 20..150_000) {
+                "La firma digital no es válida o excede el tamaño permitido."
+            }
+            docRef.update(
+                mapOf(
+                    "clientSignatureData" to cleanSignature,
+                    "signedAt" to FieldValue.serverTimestamp(),
+                    "lastMessage" to "✅ Orden firmada digitalmente por el cliente",
+                    "lastMessageSenderRole" to SenderRole.CLIENT.key,
+                    "unreadByTech" to FieldValue.increment(1),
+                    "unreadByClient" to 0L,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

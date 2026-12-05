@@ -75,6 +75,8 @@ import com.example.data.ServiceCatalogItem
 import com.example.data.ServiceOrder
 import com.example.data.ServiceStatus
 import com.example.data.UiState
+import com.example.ui.theme.CyberAmber
+import com.example.ui.theme.CyberAmberContainer
 import com.example.ui.theme.CyberBackground
 import com.example.ui.theme.CyberBorder
 import com.example.ui.theme.CyberCyan
@@ -788,46 +790,45 @@ private fun OrderSummaryCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Surface(
-                    color = CyberSurfaceElevated,
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, CyberBorder)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = "Checklist: $checkedCount/4",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-                if (hasSignature) {
                     Surface(
-                        color = CyberCyanContainer,
+                        color = CyberSurfaceElevated,
                         shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.45f))
+                        border = BorderStroke(1.dp, CyberBorder)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        Text(
+                            text = "Checklist: $checkedCount/4",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                    if (!hasSignature) {
+                        Surface(
+                            color = CyberAmberContainer,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, CyberAmber.copy(alpha = 0.45f))
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Verified,
-                                contentDescription = null,
-                                tint = CyberCyan,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Firmado",
+                                text = "⏳ Pendiente de firma",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = CyberCyan
+                                color = CyberAmber,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
                     }
+                }
+
+                if (hasSignature) {
+                    SignedOrderStampBanner(
+                        order = order,
+                        showSignatureImage = true,
+                        compact = true
+                    )
                 }
             }
 

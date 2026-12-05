@@ -457,3 +457,87 @@ test("Payment info settings: only technicians can write valid 18-digit CLABE, si
   );
 });
 
+test("Remote client signature: claimed client can sign unsigned order once, cannot overwrite or mutate price/checklist", async () => {
+  const clientDb = testEnv.authenticatedContext(CLIENT_UID).firestore();
+  const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+  const signedNow = new Date(Date.now() - 1000);
+  const validSig = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("orders").doc("ORD-SIG-1").set({
+      orderCode: "ORD-SIG-1",
+      technicianId: TECH_UID,
+      clientUid: CLIENT_UID,
+      clientName: "Carlos Méndez",
+      deviceModel: "HP Pavilion 15",
+      finalPrice: 1200.0,
+      hasCharger: true,
+      powersOn: true,
+      screenIntact: true,
+      casingComplete: false,
+      serviceStatus: "EN_DIAGNOSTICO",
+      lastMessage: "Orden registrada",
+      lastMessageSenderRole: "TECH",
+      unreadByTech: 0,
+      unreadByClient: 1,
+      createdAt: created,
+      updatedAt: created,
+    });
+  });
+
+  // Third party cannot sign another client's order
+  await assertFails(
+    otherDb.collection("orders").doc("ORD-SIG-1").update({
+      clientSignatureData: validSig,
+      signedAt: signedNow,
+      lastMessage: "✅ Orden firmada digitalmente por el cliente",
+      lastMessageSenderRole: "CLIENT",
+      unreadByTech: 1,
+      unreadByClient: 0,
+      updatedAt: signedNow,
+    })
+  );
+
+  // Client cannot modify finalPrice or checklist while signing
+  await assertFails(
+    clientDb.collection("orders").doc("ORD-SIG-1").update({
+      clientSignatureData: validSig,
+      signedAt: signedNow,
+      finalPrice: 1.0,
+      lastMessage: "✅ Orden firmada digitalmente por el cliente",
+      lastMessageSenderRole: "CLIENT",
+      unreadByTech: 1,
+      unreadByClient: 0,
+      updatedAt: signedNow,
+    })
+  );
+
+  // Claimed client successfully signs unsigned order remotely
+  await assertSucceeds(
+    clientDb.collection("orders").doc("ORD-SIG-1").update({
+      clientSignatureData: validSig,
+      signedAt: signedNow,
+      lastMessage: "✅ Orden firmada digitalmente por el cliente",
+      lastMessageSenderRole: "CLIENT",
+      unreadByTech: 1,
+      unreadByClient: 0,
+      updatedAt: signedNow,
+    })
+  );
+
+  // Client cannot overwrite signature once already signed
+  await assertFails(
+    clientDb.collection("orders").doc("ORD-SIG-1").update({
+      clientSignatureData: validSig + "EXTRA",
+      signedAt: new Date(Date.now() - 500),
+      lastMessage: "Intento de cambio",
+      lastMessageSenderRole: "CLIENT",
+      unreadByTech: 2,
+      unreadByClient: 0,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+

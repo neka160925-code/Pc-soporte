@@ -281,6 +281,20 @@ fun CreateOrderDialog(
                         onPhysicalNotesChange = { physicalNotes = it }
                     )
 
+                    if (existingOrder != null && existingOrder.hasClientSignature) {
+                        SignedOrderStampBanner(
+                            order = existingOrder,
+                            showSignatureImage = false,
+                            compact = true
+                        )
+                    } else {
+                        Text(
+                            text = "Firma opcional en taller: si se deja vacía, el cliente podrá firmar de forma remota desde su app.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
                     SignaturePadCard(
                         strokes = signatureStrokes,
                         existingSignatureBase64 = preservedSignatureBase64,
