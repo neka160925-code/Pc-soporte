@@ -44,6 +44,12 @@ sealed interface PortalRoute {
     data object RoleAccess : PortalRoute
     data object TechnicianPanel : PortalRoute
     data class SupportChat(val orderId: String, val isTechSession: Boolean) : PortalRoute
+    data class VideoCall(
+        val orderId: String,
+        val orderCode: String,
+        val roomUrl: String,
+        val isTechSession: Boolean
+    ) : PortalRoute
 }
 
 private data class ChatTarget(
@@ -740,6 +746,78 @@ class TechSupportViewModel(
             _isBusyAction.value = false
             result.onFailure { error ->
                 _uiMessages.tryEmit(error.localizedMessage ?: "No se pudo enviar la foto.")
+            }
+        }
+    }
+
+    fun sendVideoMessage(
+        order: ServiceOrder,
+        isTechSession: Boolean,
+        caption: String,
+        videoBase64: String
+    ) {
+        viewModelScope.launch {
+            _isBusyAction.value = true
+            val role = if (isTechSession) SenderRole.TECH else SenderRole.CLIENT
+            val senderName = if (isTechSession) currentUserName else order.clientName
+            val result = repository.sendVideoMessage(order, role, senderName, caption, videoBase64)
+            _isBusyAction.value = false
+            result.onFailure { error ->
+                _uiMessages.tryEmit(error.localizedMessage ?: "No se pudo enviar el clip de video.")
+            }
+        }
+    }
+
+    fun startLiveVideoCall(
+        order: ServiceOrder,
+        isTechSession: Boolean,
+        onRoomReady: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusyAction.value = true
+            val role = if (isTechSession) SenderRole.TECH else SenderRole.CLIENT
+            val senderName = if (isTechSession) currentUserName else order.clientName
+            val result = repository.sendVideoCallMessage(order, role, senderName)
+            _isBusyAction.value = false
+            result.fold(
+                onSuccess = { roomUrl -> onRoomReady(roomUrl) },
+                onFailure = { error ->
+                    _uiMessages.tryEmit(error.localizedMessage ?: "No se pudo iniciar la videollamada.")
+                }
+            )
+        }
+    }
+
+    fun openVideoCallScreen(order: ServiceOrder, roomUrl: String, isTechSession: Boolean) {
+        val resolvedUrl = roomUrl.takeIf { it.isNotBlank() } ?: run {
+            val cleanRoom = order.orderCode.trim()
+                .uppercase()
+                .replace(Regex("[^A-Z0-9\\-_]"), "")
+                .ifBlank { order.documentId }
+            "https://jit.si/$cleanRoom"
+        }
+        _route.value = PortalRoute.VideoCall(
+            orderId = order.documentId,
+            orderCode = order.orderCode,
+            roomUrl = resolvedUrl,
+            isTechSession = isTechSession
+        )
+    }
+
+    fun closeVideoCallToChat() {
+        val current = _route.value
+        if (current is PortalRoute.VideoCall) {
+            _route.value = PortalRoute.SupportChat(
+                orderId = current.orderId,
+                isTechSession = current.isTechSession
+            )
+        } else {
+            val target = activeChatTarget.value
+            if (target != null) {
+                _route.value = PortalRoute.SupportChat(
+                    orderId = target.orderId,
+                    isTechSession = target.isTechSession
+                )
             }
         }
     }

@@ -162,7 +162,7 @@
         },
         "type": {
           "type": "string",
-          "enum": ["TEXT", "QUOTE", "IMAGE"],
+          "enum": ["TEXT", "QUOTE", "IMAGE", "VIDEO", "VIDEO_CALL", "PAYMENT"],
           "description": "Message payload type."
         },
         "text": {
@@ -193,6 +193,14 @@
         "imageData": {
           "type": "string",
           "description": "Base64-encoded compressed JPEG image for IMAGE messages."
+        },
+        "videoBase64": {
+          "type": "string",
+          "description": "Base64-encoded short MP4 video clip (< 750 KB) for VIDEO messages."
+        },
+        "videoCallUrl": {
+          "type": "string",
+          "description": "Private Jitsi live diagnostic video room URL for VIDEO_CALL messages."
         },
         "paymentBank": {
           "type": "string",

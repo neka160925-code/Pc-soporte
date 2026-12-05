@@ -155,7 +155,7 @@ service cloud.firestore {
              data.senderName is string &&
              data.senderName.size() >= 1 &&
              data.senderName.size() <= 80 &&
-             data.type in ['TEXT', 'QUOTE', 'IMAGE', 'PAYMENT'] &&
+             data.type in ['TEXT', 'QUOTE', 'IMAGE', 'VIDEO', 'VIDEO_CALL', 'PAYMENT'] &&
              data.text is string &&
              data.text.size() <= 1000 &&
              data.technicianId is string &&
@@ -166,6 +166,8 @@ service cloud.firestore {
              (!('quoteItems' in data) || (data.quoteItems is string && data.quoteItems.size() <= 500)) &&
              (!('quoteStatus' in data) || data.quoteStatus in ['PENDIENTE', 'APROBADA', 'RECHAZADA']) &&
              (!('imageData' in data) || (data.imageData is string && data.imageData.size() <= 450000)) &&
+             (!('videoBase64' in data) || (data.videoBase64 is string && data.videoBase64.size() <= 1040000)) &&
+             (!('videoCallUrl' in data) || (data.videoCallUrl is string && data.videoCallUrl.size() <= 300 && data.videoCallUrl.matches('^https://jit\\.si/[a-zA-Z0-9\\-_]+$'))) &&
              (!('paymentBank' in data) || (data.paymentBank is string && data.paymentBank.size() <= 60)) &&
              (!('paymentBeneficiary' in data) || (data.paymentBeneficiary is string && data.paymentBeneficiary.size() <= 80)) &&
              (!('paymentClabe' in data) || (data.paymentClabe is string && data.paymentClabe.size() <= 18)) &&
@@ -339,6 +341,7 @@ service cloud.firestore {
                            'orderId', 'senderUid', 'senderRole', 'senderName',
                            'type', 'text', 'technicianId', 'clientUid',
                            'quoteAmount', 'quoteItems', 'quoteStatus', 'imageData',
+                           'videoBase64', 'videoCallUrl',
                            'paymentBank', 'paymentBeneficiary', 'paymentClabe', 'paymentCard',
                            'createdAt'
                          ]) &&

@@ -54,6 +54,7 @@ import com.example.ui.SupportChatScreen
 import com.example.ui.TechSupportViewModel
 import com.example.ui.TechnicianDashboardScreen
 import com.example.ui.UpdateAvailableDialog
+import com.example.ui.VideoCallScreen
 import com.example.ui.theme.CyberBackground
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.TechSoporteTheme
@@ -377,6 +378,15 @@ private fun AuthenticatedPortal(
                         onSendImage = { order, caption, b64 ->
                             viewModel.sendImageMessage(order, currentRoute.isTechSession, caption, b64)
                         },
+                        onSendVideo = { order, caption, b64 ->
+                            viewModel.sendVideoMessage(order, currentRoute.isTechSession, caption, b64)
+                        },
+                        onStartVideoCall = { order, onReady ->
+                            viewModel.startLiveVideoCall(order, currentRoute.isTechSession, onReady)
+                        },
+                        onOpenVideoCallRoom = { order, url ->
+                            viewModel.openVideoCallScreen(order, url, currentRoute.isTechSession)
+                        },
                         onRespondToQuote = viewModel::respondToQuote,
                         onConfirmClientSignature = viewModel::submitClientSignature,
                         onRequestCatalogService = { order, service ->
@@ -385,6 +395,14 @@ private fun AuthenticatedPortal(
                         onSaveCatalogService = viewModel::saveCatalogService,
                         onDeleteCatalogService = viewModel::deleteCatalogService,
                         onNotifyError = viewModel::emitNotice
+                    )
+                }
+
+                is PortalRoute.VideoCall -> {
+                    VideoCallScreen(
+                        orderCode = currentRoute.orderCode,
+                        roomUrl = currentRoute.roomUrl,
+                        onHangUpAndReturn = viewModel::closeVideoCallToChat
                     )
                 }
             }

@@ -227,6 +227,9 @@ class TechSupportRepository(
                         text = doc.getString("text").orEmpty(),
                         technicianId = doc.getString("technicianId").orEmpty(),
                         clientUid = doc.getString("clientUid"),
+                        imageData = doc.getString("imageData"),
+                        videoBase64 = doc.getString("videoBase64"),
+                        videoCallUrl = doc.getString("videoCallUrl"),
                         createdAt = doc.getTimestamp(
                             "createdAt",
                             DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
@@ -889,6 +892,52 @@ class TechSupportRepository(
         )
     }
 
+    suspend fun sendVideoMessage(
+        order: ServiceOrder,
+        senderRole: SenderRole,
+        senderName: String,
+        caption: String,
+        videoBase64: String
+    ): Result<Unit> {
+        val cleanCaption = caption.trim().ifBlank { "Clip de video (máx. 6 seg)" }.take(1000)
+        if (videoBase64.length > VideoMediaHelper.MAX_VIDEO_BASE64_LENGTH) {
+            return Result.failure(
+                IllegalArgumentException("El clip supera el límite de 750 KB. Graba un video más corto.")
+            )
+        }
+        return sendMessageInternal(
+            order = order,
+            senderRole = senderRole,
+            senderName = senderName,
+            type = MessageType.VIDEO,
+            text = cleanCaption,
+            previewText = "🎥 Video: $cleanCaption",
+            videoBase64 = videoBase64
+        )
+    }
+
+    suspend fun sendVideoCallMessage(
+        order: ServiceOrder,
+        senderRole: SenderRole,
+        senderName: String
+    ): Result<String> {
+        val cleanRoom = order.orderCode.trim()
+            .uppercase()
+            .replace(Regex("[^A-Z0-9\\-_]"), "")
+            .ifBlank { order.documentId }
+        val roomUrl = "https://jit.si/$cleanRoom"
+        val sendResult = sendMessageInternal(
+            order = order,
+            senderRole = senderRole,
+            senderName = senderName,
+            type = MessageType.VIDEO_CALL,
+            text = "Videollamada de diagnóstico en vivo — Sala ${order.orderCode}",
+            previewText = "📹 Videollamada en vivo (${order.orderCode})",
+            videoCallUrl = roomUrl
+        )
+        return sendResult.map { roomUrl }
+    }
+
     suspend fun sendPaymentInfoMessage(
         order: ServiceOrder,
         senderName: String,
@@ -984,6 +1033,8 @@ class TechSupportRepository(
         quoteItems: String? = null,
         quoteStatus: String? = null,
         imageData: String? = null,
+        videoBase64: String? = null,
+        videoCallUrl: String? = null,
         paymentBank: String? = null,
         paymentBeneficiary: String? = null,
         paymentClabe: String? = null,
@@ -1011,6 +1062,8 @@ class TechSupportRepository(
                 "quoteItems" to quoteItems,
                 "quoteStatus" to quoteStatus,
                 "imageData" to imageData,
+                "videoBase64" to videoBase64,
+                "videoCallUrl" to videoCallUrl,
                 "paymentBank" to paymentBank,
                 "paymentBeneficiary" to paymentBeneficiary,
                 "paymentClabe" to paymentClabe,

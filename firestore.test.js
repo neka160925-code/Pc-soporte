@@ -275,6 +275,67 @@ test("Real-time chat messages: text, quotes, images, and quote approval parity",
     })
   );
 
+  // Client and technician can exchange short videoBase64 clips and Jitsi video call rooms
+  await assertSucceeds(
+    clientDb.collection("orders").doc("ORD-101").collection("messages").doc("msg_video").set({
+      orderId: "ORD-101",
+      senderUid: CLIENT_UID,
+      senderRole: "CLIENT",
+      senderName: "Ana García",
+      type: "VIDEO",
+      text: "Clip de falla al encender",
+      technicianId: TECH_UID,
+      clientUid: CLIENT_UID,
+      videoBase64: "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDE=",
+      createdAt: new Date(Date.now() - 1500),
+    })
+  );
+
+  await assertFails(
+    clientDb.collection("orders").doc("ORD-101").collection("messages").doc("msg_video_big").set({
+      orderId: "ORD-101",
+      senderUid: CLIENT_UID,
+      senderRole: "CLIENT",
+      senderName: "Ana García",
+      type: "VIDEO",
+      text: "Clip gigante",
+      technicianId: TECH_UID,
+      clientUid: CLIENT_UID,
+      videoBase64: "A".repeat(1040001),
+      createdAt: new Date(Date.now() - 1400),
+    })
+  );
+
+  await assertSucceeds(
+    techDb.collection("orders").doc("ORD-101").collection("messages").doc("msg_vcall").set({
+      orderId: "ORD-101",
+      senderUid: TECH_UID,
+      senderRole: "TECH",
+      senderName: "Carlos Técnico",
+      type: "VIDEO_CALL",
+      text: "Videollamada de diagnóstico en vivo — Sala ORD-101",
+      technicianId: TECH_UID,
+      clientUid: CLIENT_UID,
+      videoCallUrl: "https://jit.si/ORD-101",
+      createdAt: new Date(Date.now() - 1200),
+    })
+  );
+
+  await assertFails(
+    techDb.collection("orders").doc("ORD-101").collection("messages").doc("msg_vcall_bad").set({
+      orderId: "ORD-101",
+      senderUid: TECH_UID,
+      senderRole: "TECH",
+      senderName: "Carlos Técnico",
+      type: "VIDEO_CALL",
+      text: "Sala externa inválida",
+      technicianId: TECH_UID,
+      clientUid: CLIENT_UID,
+      videoCallUrl: "https://evil.example.com/phishing",
+      createdAt: new Date(Date.now() - 1100),
+    })
+  );
+
   // Intruder cannot list messages or inject messages
   await assertFails(otherDb.collection("orders").doc("ORD-101").collection("messages").get());
   await assertFails(

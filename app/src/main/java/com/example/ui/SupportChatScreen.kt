@@ -55,6 +55,8 @@ import androidx.compose.material.icons.filled.RequestQuote
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.VideoCall
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -114,6 +116,7 @@ import com.example.data.ServiceCatalogItem
 import com.example.data.ServiceOrder
 import com.example.data.ServiceStatus
 import com.example.data.UiState
+import com.example.data.VideoMediaHelper
 import com.example.ui.theme.CyberAmber
 import com.example.ui.theme.CyberAmberContainer
 import com.example.ui.theme.CyberBackground
@@ -153,6 +156,9 @@ fun SupportChatScreen(
     onSendQuote: (ServiceOrder, String, Double, String, () -> Unit) -> Unit,
     onSendPaymentInfo: (ServiceOrder) -> Unit,
     onSendImage: (ServiceOrder, String, String) -> Unit,
+    onSendVideo: (ServiceOrder, String, String) -> Unit,
+    onStartVideoCall: (ServiceOrder, (String) -> Unit) -> Unit,
+    onOpenVideoCallRoom: (ServiceOrder, String) -> Unit,
     onRespondToQuote: (ServiceOrder, String, QuoteStatus) -> Unit,
     onConfirmClientSignature: (ServiceOrder, String) -> Unit,
     onRequestCatalogService: (ServiceOrder, ServiceCatalogItem) -> Unit,
@@ -186,6 +192,12 @@ fun SupportChatScreen(
     var expandedImageBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
     var pendingCameraPath by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingCameraCaptureMode by rememberSaveable { mutableStateOf("PHOTO") }
+    var pendingVideoPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingVideoBase64 by remember { mutableStateOf<String?>(null) }
+    var pendingVideoSizeBytes by remember { mutableStateOf(0L) }
+    var pendingVideoCaption by remember { mutableStateOf("") }
+    var isProcessingVideo by remember { mutableStateOf(false) }
 
     fun handleSelectedImageUri(uri: Uri) {
         scope.launch {
@@ -254,6 +266,38 @@ fun SupportChatScreen(
         }
     )
 
+    val captureVideoLauncher = rememberLauncherForActivityResult(
+        contract = CaptureShortVideoContract(),
+        onResult = { success ->
+            val videoPath = pendingVideoPath
+            pendingVideoPath = null
+            val file = videoPath?.let { java.io.File(it) }
+            val hasFile = file != null && file.exists() && file.length() > 0L
+            if (file != null && (success || hasFile)) {
+                scope.launch {
+                    isProcessingVideo = true
+                    val encodedResult = VideoMediaHelper.encodeVideoFileToBase64(file)
+                    isProcessingVideo = false
+                    encodedResult.fold(
+                        onSuccess = { encoded ->
+                            pendingVideoBase64 = encoded.base64
+                            pendingVideoSizeBytes = encoded.sizeBytes
+                            pendingVideoCaption = ""
+                        },
+                        onFailure = { err ->
+                            onNotifyError(
+                                err.localizedMessage
+                                    ?: "El clip supera 750 KB. Graba un video más corto."
+                            )
+                        }
+                    )
+                }
+            } else {
+                file?.delete()
+            }
+        }
+    )
+
     fun launchGalleryPicker() {
         try {
             photoPickerLauncher.launch(
@@ -290,16 +334,76 @@ fun SupportChatScreen(
         }
     }
 
+    fun launchVideoCapture() {
+        try {
+            val file = VideoMediaHelper.createTempVideoFile(context)
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file
+            )
+            pendingVideoPath = file.absolutePath
+            captureVideoLauncher.launch(uri)
+        } catch (_: Exception) {
+            onNotifyError("No se pudo abrir la cámara para grabar video.")
+        }
+    }
+
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
         onResult = { granted ->
             if (granted) {
-                launchCameraCapture()
+                if (pendingCameraCaptureMode == "VIDEO") {
+                    launchVideoCapture()
+                } else {
+                    launchCameraCapture()
+                }
             } else {
                 onNotifyError("Permiso de cámara denegado. Puedes adjuntar fotos desde la galería.")
             }
         }
     )
+
+    var pendingVideoCallCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    val videoCallPermissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+        onResult = { results ->
+            val camGranted = results[Manifest.permission.CAMERA] == true ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+            val micGranted = results[Manifest.permission.RECORD_AUDIO] == true ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            val action = pendingVideoCallCallback
+            pendingVideoCallCallback = null
+            if (camGranted && micGranted) {
+                action?.invoke()
+            } else {
+                onNotifyError("Se requieren permisos de cámara y micrófono para entrar a la videollamada.")
+            }
+        }
+    )
+
+    fun runWithVideoCallPermissions(onGranted: () -> Unit) {
+        val camGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        val micGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (camGranted && micGranted) {
+            onGranted()
+        } else {
+            pendingVideoCallCallback = onGranted
+            videoCallPermissionsLauncher.launch(
+                arrayOf(
+                    Manifest.permission.CAMERA,
+                    Manifest.permission.RECORD_AUDIO
+                )
+            )
+        }
+    }
 
     val messages = (messagesState as? UiState.Success)?.data.orEmpty()
 
@@ -458,6 +562,25 @@ fun SupportChatScreen(
                             }
                         }
                     }
+                    if (order != null) {
+                        IconButton(
+                            onClick = {
+                                runWithVideoCallPermissions {
+                                    onStartVideoCall(order) { url ->
+                                        onOpenVideoCallRoom(order, url)
+                                    }
+                                }
+                            },
+                            enabled = !isBusyAction,
+                            modifier = Modifier.testTag("chat_topbar_videocall_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.VideoCall,
+                                contentDescription = "Videollamada de diagnóstico",
+                                tint = CyberNeonGreen
+                            )
+                        }
+                    }
                     if (order != null && !(isTechSession && order.isInquiry)) {
                         IconButton(
                             onClick = {
@@ -515,117 +638,173 @@ fun SupportChatScreen(
                         .navigationBarsPadding()
                         .imePadding()
                 ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = {
-                            val granted = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.CAMERA
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (granted) launchCameraCapture()
-                            else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                        },
-                        enabled = order != null && !isProcessingImage,
-                        modifier = Modifier.testTag("chat_camera_button")
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.PhotoCamera,
-                            contentDescription = "Tomar foto con cámara",
-                            tint = CyberCyan
-                        )
-                    }
-
-                    IconButton(
-                        onClick = { launchGalleryPicker() },
-                        enabled = order != null && !isProcessingImage,
-                        modifier = Modifier.testTag("chat_gallery_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.PhotoLibrary,
-                            contentDescription = "Adjuntar foto de galería",
-                            tint = CyberCyan
-                        )
-                    }
-
-                    if (isTechSession) {
-                        IconButton(
-                            onClick = { showQuoteDialog = true },
-                            enabled = order != null,
-                            modifier = Modifier.testTag("chat_quote_button")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.RequestQuote,
-                                contentDescription = "Enviar cotización destacada",
-                                tint = CyberNeonGreen
-                            )
-                        }
-                    }
+                            IconButton(
+                                onClick = {
+                                    pendingCameraCaptureMode = "PHOTO"
+                                    val granted = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.CAMERA
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (granted) launchCameraCapture()
+                                    else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                },
+                                enabled = order != null && !isProcessingImage && !isProcessingVideo,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("chat_camera_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.PhotoCamera,
+                                    contentDescription = "Tomar foto con cámara",
+                                    tint = CyberCyan
+                                )
+                            }
 
-                    OutlinedTextField(
-                        value = messageInput,
-                        onValueChange = { messageInput = it.take(1000) },
-                        placeholder = {
-                            Text(
-                                text = stringResource(R.string.chat_input_placeholder),
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        },
-                        maxLines = 4,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(
-                            onSend = {
-                                val currentOrder = order
-                                if (currentOrder != null && messageInput.isNotBlank()) {
-                                    onSendText(currentOrder, messageInput)
-                                    messageInput = ""
+                            Surface(
+                                onClick = {
+                                    pendingCameraCaptureMode = "VIDEO"
+                                    val granted = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.CAMERA
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (granted) launchVideoCapture()
+                                    else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                },
+                                enabled = order != null && !isProcessingImage && !isProcessingVideo,
+                                color = CyberCyanContainer,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.55f)),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("chat_video_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Videocam,
+                                        contentDescription = "Grabar clip corto de video",
+                                        tint = CyberCyan,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = "Video ≤6s",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = CyberCyan,
+                                        maxLines = 1
+                                    )
                                 }
                             }
-                        ),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = CyberCyan,
-                            unfocusedBorderColor = CyberBorder,
-                            focusedContainerColor = CyberSurfaceElevated,
-                            unfocusedContainerColor = CyberSurfaceElevated
-                        ),
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("chat_message_input")
-                    )
 
-                    Spacer(modifier = Modifier.width(6.dp))
-
-                    Surface(
-                        onClick = {
-                            val currentOrder = order ?: return@Surface
-                            if (messageInput.isNotBlank()) {
-                                onSendText(currentOrder, messageInput)
-                                messageInput = ""
+                            IconButton(
+                                onClick = { launchGalleryPicker() },
+                                enabled = order != null && !isProcessingImage && !isProcessingVideo,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("chat_gallery_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.PhotoLibrary,
+                                    contentDescription = "Adjuntar foto de galería",
+                                    tint = CyberCyan
+                                )
                             }
-                        },
-                        enabled = order != null && messageInput.isNotBlank(),
-                        color = if (messageInput.isNotBlank()) CyberNeonGreen else CyberSurfaceElevated,
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("chat_send_button")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = "Enviar mensaje",
-                                tint = if (messageInput.isNotBlank()) CyberBackground else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
+
+                            if (isTechSession) {
+                                IconButton(
+                                    onClick = { showQuoteDialog = true },
+                                    enabled = order != null,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("chat_quote_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.RequestQuote,
+                                        contentDescription = "Enviar cotización destacada",
+                                        tint = CyberNeonGreen
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = messageInput,
+                                onValueChange = { messageInput = it.take(1000) },
+                                placeholder = {
+                                    Text(
+                                        text = stringResource(R.string.chat_input_placeholder),
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                },
+                                maxLines = 4,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                keyboardActions = KeyboardActions(
+                                    onSend = {
+                                        val currentOrder = order
+                                        if (currentOrder != null && messageInput.isNotBlank()) {
+                                            onSendText(currentOrder, messageInput)
+                                            messageInput = ""
+                                        }
+                                    }
+                                ),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = CyberCyan,
+                                    unfocusedBorderColor = CyberBorder,
+                                    focusedContainerColor = CyberSurfaceElevated,
+                                    unfocusedContainerColor = CyberSurfaceElevated
+                                ),
+                                shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("chat_message_input")
                             )
+
+                            Spacer(modifier = Modifier.width(6.dp))
+
+                            Surface(
+                                onClick = {
+                                    val currentOrder = order ?: return@Surface
+                                    if (messageInput.isNotBlank()) {
+                                        onSendText(currentOrder, messageInput)
+                                        messageInput = ""
+                                    }
+                                },
+                                enabled = order != null && messageInput.isNotBlank(),
+                                color = if (messageInput.isNotBlank()) CyberNeonGreen else CyberSurfaceElevated,
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("chat_send_button")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Send,
+                                        contentDescription = "Enviar mensaje",
+                                        tint = if (messageInput.isNotBlank()) CyberBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-            }
         }
         }
     ) { innerPadding ->
@@ -722,7 +901,7 @@ fun SupportChatScreen(
                     }
                 }
 
-            if (isProcessingImage) {
+            if (isProcessingImage || isProcessingVideo) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -737,7 +916,11 @@ fun SupportChatScreen(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "Optimizando imagen...",
+                        text = if (isProcessingVideo) {
+                            "Procesando clip de video (máx. 750 KB)..."
+                        } else {
+                            "Optimizando imagen..."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = CyberCyan
                     )
@@ -811,6 +994,13 @@ fun SupportChatScreen(
                                             }
                                         },
                                         onSendPaymentInfoClick = { onSendPaymentInfo(order) },
+                                        onStartVideoCallClick = {
+                                            runWithVideoCallPermissions {
+                                                onStartVideoCall(order) { url ->
+                                                    onOpenVideoCallRoom(order, url)
+                                                }
+                                            }
+                                        },
                                         onClabeCopied = onNotifyError,
                                         onEditOrderClick = { showEditOrderDialog = true }
                                     )
@@ -881,6 +1071,26 @@ fun SupportChatScreen(
                                             message = msg,
                                             isMine = isMine,
                                             onImageClick = { bmp -> expandedImageBitmap = bmp }
+                                        )
+                                    }
+
+                                    MessageType.VIDEO -> {
+                                        VideoChatBubble(
+                                            message = msg,
+                                            isMine = isMine
+                                        )
+                                    }
+
+                                    MessageType.VIDEO_CALL -> {
+                                        VideoCallHighlightCard(
+                                            message = msg,
+                                            onJoinCall = { url ->
+                                                order?.let { currentOrder ->
+                                                    runWithVideoCallPermissions {
+                                                        onOpenVideoCallRoom(currentOrder, url)
+                                                    }
+                                                }
+                                            }
                                         )
                                     }
 
@@ -1018,6 +1228,25 @@ fun SupportChatScreen(
                 ) {
                     Text("Cancelar", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            }
+        )
+    }
+
+    if (pendingVideoBase64 != null && order != null) {
+        PendingVideoPreviewDialog(
+            sizeBytes = pendingVideoSizeBytes,
+            caption = pendingVideoCaption,
+            onCaptionChange = { pendingVideoCaption = it },
+            isSending = isBusyAction,
+            onDismiss = {
+                pendingVideoBase64 = null
+                pendingVideoSizeBytes = 0L
+            },
+            onConfirmSend = {
+                val b64 = pendingVideoBase64 ?: return@PendingVideoPreviewDialog
+                onSendVideo(order, pendingVideoCaption, b64)
+                pendingVideoBase64 = null
+                pendingVideoSizeBytes = 0L
             }
         )
     }
@@ -1344,6 +1573,7 @@ private fun OrderPinnedSummaryCard(
     onShareOrderClick: () -> Unit,
     onShareReceiptClick: () -> Unit,
     onSendPaymentInfoClick: () -> Unit,
+    onStartVideoCallClick: () -> Unit,
     onClabeCopied: (String) -> Unit,
     onEditOrderClick: () -> Unit
 ) {
@@ -1486,6 +1716,7 @@ private fun OrderPinnedSummaryCard(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .testTag("chat_send_payment_info_button")
                     ) {
                         Icon(
@@ -1499,6 +1730,32 @@ private fun OrderPinnedSummaryCard(
                             text = "Enviar Datos de Pago",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = CyberCyan
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onStartVideoCallClick,
+                        enabled = !isBusyAction,
+                        border = BorderStroke(1.dp, CyberNeonGreen.copy(alpha = 0.8f)),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("chat_start_video_call_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.VideoCall,
+                            contentDescription = null,
+                            tint = CyberNeonGreen,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Iniciar Videollamada",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = CyberNeonGreen
                         )
                     }
                 }

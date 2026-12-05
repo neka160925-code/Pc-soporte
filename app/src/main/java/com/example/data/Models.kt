@@ -44,6 +44,8 @@ enum class MessageType(val key: String) {
     TEXT("TEXT"),
     QUOTE("QUOTE"),
     IMAGE("IMAGE"),
+    VIDEO("VIDEO"),
+    VIDEO_CALL("VIDEO_CALL"),
     PAYMENT("PAYMENT");
 
     companion object {
@@ -128,6 +130,8 @@ data class ChatMessage(
     val quoteItems: String? = null,
     val quoteStatus: String? = null,
     val imageData: String? = null,
+    val videoBase64: String? = null,
+    val videoCallUrl: String? = null,
     val paymentBank: String? = null,
     val paymentBeneficiary: String? = null,
     val paymentClabe: String? = null,
