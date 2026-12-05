@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">TechSoporte</string>
     <string name="workshop_brand">TechSoporte Lab</string>
-    <string name="workshop_tagline">Centro de Diagnóstico y Soporte en Vivo</string>
+    <string name="workshop_tagline">Diagnóstico y Soporte Técnico en Vivo</string>
     <string name="auth_title">Conecta tu cuenta</string>
     <string name="auth_subtitle">Inicia sesión con Google para sincronizar tus órdenes de servicio y mensajes en tiempo real.</string>
     <string name="auth_google_button">Continuar con Google</string>

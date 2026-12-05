@@ -13,9 +13,14 @@ private val Context.accessDataStore: DataStore<Preferences> by preferencesDataSt
 
 class AccessPreferences(private val context: Context) {
     private val accessCodeKey = stringPreferencesKey("saved_access_code")
+    private val acknowledgedReleaseTagKey = stringPreferencesKey("acknowledged_release_tag")
 
     val savedAccessCode: Flow<String?> = context.accessDataStore.data.map { prefs ->
         prefs[accessCodeKey]?.takeIf { it.isNotBlank() }
+    }
+
+    val acknowledgedReleaseTag: Flow<String?> = context.accessDataStore.data.map { prefs ->
+        prefs[acknowledgedReleaseTagKey]?.takeIf { it.isNotBlank() }
     }
 
     suspend fun saveAccessCode(code: String) {
@@ -28,6 +33,14 @@ class AccessPreferences(private val context: Context) {
     suspend fun clearAccessCode() {
         context.accessDataStore.edit { prefs ->
             prefs.remove(accessCodeKey)
+        }
+    }
+
+    suspend fun saveAcknowledgedReleaseTag(tagName: String) {
+        val normalized = tagName.trim()
+        if (normalized.isEmpty()) return
+        context.accessDataStore.edit { prefs ->
+            prefs[acknowledgedReleaseTagKey] = normalized
         }
     }
 }

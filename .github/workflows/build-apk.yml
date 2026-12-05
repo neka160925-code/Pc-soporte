@@ -66,6 +66,9 @@ jobs:
         run: keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1|SHA256"
 
       - name: Build Debug APK
+        env:
+          APP_VERSION_CODE: ${{ github.run_number }}
+          APP_VERSION_NAME: 1.0.${{ github.run_number }}
         run: gradle assembleDebug --no-daemon
 
       - name: Upload Debug APK artifact

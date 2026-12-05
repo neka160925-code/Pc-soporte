@@ -20,7 +20,8 @@ object GitHubReleaseChecker {
 
     suspend fun checkForUpdate(
         context: Context,
-        currentVersionName: String = BuildConfig.VERSION_NAME
+        currentVersionName: String = BuildConfig.VERSION_NAME,
+        lastAcknowledgedTag: String? = null
     ): GitHubReleaseInfo? = withContext(Dispatchers.IO) {
         val repoSlug = context.getString(R.string.github_repo)
         val cleanRepo = repoSlug.trim().removePrefix("https://github.com/").trim('/')
@@ -57,6 +58,12 @@ object GitHubReleaseChecker {
             }
 
             if (!isRemoteVersionNewer(remoteTag = tagName, currentVersion = currentVersionName)) {
+                return@withContext null
+            }
+
+            if (!lastAcknowledgedTag.isNullOrBlank() &&
+                !isRemoteVersionNewer(remoteTag = tagName, currentVersion = lastAcknowledgedTag)
+            ) {
                 return@withContext null
             }
 

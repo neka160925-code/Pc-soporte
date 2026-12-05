@@ -39,6 +39,36 @@ fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     awaitClose { removeAuthStateListener(listener) }
 }
 
+private fun isReauthError(error: Throwable): Boolean {
+    val detail = buildString {
+        append(error.message.orEmpty())
+        if (error is GetCredentialException) {
+            append(' ')
+            append(error.errorMessage?.toString().orEmpty())
+            append(' ')
+            append(error.type)
+        }
+    }.lowercase()
+    return detail.contains("reauth") ||
+        detail.contains("[16]") ||
+        (detail.contains("16") && detail.contains("account"))
+}
+
+private suspend fun signInWithCredentialResult(
+    credentialManager: CredentialManager,
+    activity: Activity,
+    request: GetCredentialRequest
+): String? {
+    val cred = credentialManager.getCredential(activity, request).credential
+    return if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+        val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+        Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+        null
+    } else {
+        "Tipo de credencial inesperado: ${cred.type}"
+    }
+}
+
 fun attemptAutoSignIn(
     context: Context,
     credentialManager: CredentialManager,
@@ -75,7 +105,14 @@ fun attemptAutoSignIn(
             } else {
                 onUnauthenticated()
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (isReauthError(e)) {
+                Log.w(TAG, "Silent auto sign-in hit reauth error; clearing stale credential state", e)
+                try {
+                    credentialManager.clearCredentialState(ClearCredentialStateRequest())
+                } catch (_: Exception) {
+                }
+            }
             onUnauthenticated()
         }
     }
@@ -95,25 +132,65 @@ fun onGoogleSignInClicked(
         onAuthError("Falta configuración de Google Sign-In (default_web_client_id).")
         return
     }
-    val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-    val request = GetCredentialRequest.Builder()
-        .addCredentialOption(signInOption)
+
+    val allAccountsGoogleIdOption = GetGoogleIdOption.Builder()
+        .setFilterByAuthorizedAccounts(false)
+        .setAutoSelectEnabled(false)
+        .setServerClientId(clientId)
+        .build()
+    val primaryRequest = GetCredentialRequest.Builder()
+        .addCredentialOption(allAccountsGoogleIdOption)
+        .build()
+
+    val fallbackSignInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+    val fallbackRequest = GetCredentialRequest.Builder()
+        .addCredentialOption(fallbackSignInOption)
         .build()
 
     scope.launch {
+        val activity = context as? Activity
+            ?: run {
+                onAuthError("No se encontró la actividad para iniciar sesión.")
+                return@launch
+            }
+
         try {
-            val activity = context as? Activity
-                ?: run {
-                    onAuthError("No se encontró la actividad para iniciar sesión.")
-                    return@launch
-                }
-            val cred = credentialManager.getCredential(activity, request).credential
-            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+            val errorText = signInWithCredentialResult(credentialManager, activity, primaryRequest)
+            if (errorText == null) {
                 onAuthSuccess()
             } else {
-                onAuthError("Tipo de credencial inesperado: ${cred.type}")
+                onAuthError(errorText)
+            }
+            return@launch
+        } catch (e: GetCredentialCancellationException) {
+            if (!isReauthError(e)) {
+                Log.w(TAG, "Google Sign-In cancelled or dismissed: ${e.message}", e)
+                val detail = e.errorMessage?.toString()?.takeIf { it.isNotBlank() }
+                    ?: e.localizedMessage
+                    ?: "Selector cancelado por el usuario."
+                onAuthCancelled("Inicio cancelado: $detail")
+                return@launch
+            }
+            Log.w(TAG, "Primary GoogleIdOption hit reauth [16]; falling back to GetSignInWithGoogleOption", e)
+        } catch (e: NoCredentialException) {
+            Log.w(TAG, "Primary GoogleIdOption found no credential; falling back to GetSignInWithGoogleOption", e)
+        } catch (e: GetCredentialException) {
+            Log.w(TAG, "Primary GoogleIdOption failed [${e.type}]; falling back to GetSignInWithGoogleOption", e)
+        } catch (e: Exception) {
+            Log.w(TAG, "Primary GoogleIdOption failed; falling back to GetSignInWithGoogleOption", e)
+        }
+
+        try {
+            credentialManager.clearCredentialState(ClearCredentialStateRequest())
+        } catch (_: Exception) {
+        }
+
+        try {
+            val fallbackError = signInWithCredentialResult(credentialManager, activity, fallbackRequest)
+            if (fallbackError == null) {
+                onAuthSuccess()
+            } else {
+                onAuthError(fallbackError)
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w(TAG, "Google Sign-In cancelled or dismissed: ${e.message}", e)

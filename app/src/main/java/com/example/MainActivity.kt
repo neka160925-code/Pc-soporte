@@ -55,6 +55,8 @@ import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,6 +76,7 @@ fun AppContent() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val accessPreferences = remember(context) { AccessPreferences(context) }
     val currentUser by Firebase.auth.authStateFlow()
         .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
     var autoSignInChecked by remember { mutableStateOf(Firebase.auth.currentUser != null) }
@@ -92,7 +95,11 @@ fun AppContent() {
     }
 
     LaunchedEffect(Unit) {
-        availableRelease = GitHubReleaseChecker.checkForUpdate(context)
+        val acknowledgedTag = accessPreferences.acknowledgedReleaseTag.firstOrNull()
+        availableRelease = GitHubReleaseChecker.checkForUpdate(
+            context = context,
+            lastAcknowledgedTag = acknowledgedTag
+        )
     }
 
     val user = currentUser
@@ -124,6 +131,9 @@ fun AppContent() {
             release = release,
             onUpdateNow = {
                 availableRelease = null
+                scope.launch {
+                    accessPreferences.saveAcknowledgedReleaseTag(release.tagName)
+                }
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(release.htmlUrl))
                 context.startActivity(intent)
             },
