@@ -176,16 +176,20 @@ class TechSupportRepository(
         clientName: String,
         deviceModel: String,
         issueDescription: String,
-        preferredCode: String? = null
+        preferredCode: String? = null,
+        finalPrice: Double? = null
     ): Result<ServiceOrder> {
         var docPath = "orders"
         return try {
             val uid = requireUserId()
             val cleanClient = clientName.trim().take(80)
             val cleanDevice = deviceModel.trim().take(100)
-            val cleanIssue = issueDescription.trim().take(300)
+            val cleanIssue = issueDescription.trim().take(500)
             require(cleanClient.isNotEmpty()) { "Ingresa el nombre del cliente." }
             require(cleanDevice.isNotEmpty()) { "Ingresa el modelo del equipo." }
+            if (finalPrice != null) {
+                require(finalPrice in 0.0..10_000_000.0) { "Ingresa un precio final válido en MXN." }
+            }
 
             val candidateCode = normalizeOrderCode(preferredCode)
                 ?: generateUniqueOrderCode()
@@ -214,6 +218,7 @@ class TechSupportRepository(
                 "clientName" to cleanClient,
                 "deviceModel" to cleanDevice,
                 "issueDescription" to cleanIssue.takeIf { it.isNotEmpty() },
+                "finalPrice" to finalPrice,
                 "serviceStatus" to ServiceStatus.EN_DIAGNOSTICO.key,
                 "lastMessage" to initialSummary,
                 "lastMessageSenderRole" to SenderRole.TECH.key,
@@ -232,6 +237,7 @@ class TechSupportRepository(
                 clientName = cleanClient,
                 deviceModel = cleanDevice,
                 issueDescription = cleanIssue.takeIf { it.isNotEmpty() },
+                finalPrice = finalPrice,
                 serviceStatus = ServiceStatus.EN_DIAGNOSTICO.key,
                 lastMessage = initialSummary,
                 lastMessageSenderRole = SenderRole.TECH.key,
@@ -243,6 +249,43 @@ class TechSupportRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateOrderDetails(
+        order: ServiceOrder,
+        clientName: String,
+        deviceModel: String,
+        issueDescription: String,
+        finalPrice: Double?
+    ): Result<Unit> {
+        val docRef = db.collection("orders").document(order.orderCode)
+        return try {
+            requireUserId()
+            val cleanClient = clientName.trim().take(80)
+            val cleanDevice = deviceModel.trim().take(100)
+            val cleanIssue = issueDescription.trim().take(500)
+            require(cleanClient.isNotEmpty()) { "Ingresa el nombre del cliente." }
+            require(cleanDevice.isNotEmpty()) { "Ingresa el modelo del equipo." }
+            if (finalPrice != null) {
+                require(finalPrice in 0.0..10_000_000.0) { "Ingresa un precio final válido en MXN." }
+            }
+
+            docRef.update(
+                mapOf(
+                    "clientName" to cleanClient,
+                    "deviceModel" to cleanDevice,
+                    "issueDescription" to cleanIssue.takeIf { it.isNotEmpty() },
+                    "finalPrice" to finalPrice,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
             Result.failure(e)
         }
     }
@@ -539,6 +582,105 @@ class TechSupportRepository(
             }
         }
         return "ORD-${System.currentTimeMillis().toString().takeLast(6)}"
+    }
+
+    fun observeServiceCatalog(
+        currentUserId: String,
+        includeInactive: Boolean
+    ): Flow<List<ServiceCatalogItem>> = flow {
+        require(currentUserId.isNotBlank()) { "Usuario no autenticado." }
+        emitAll(
+            db.collection("services")
+                .snapshots()
+                .map { snapshot ->
+                    val remoteItems = snapshot.toObjects(
+                        ServiceCatalogItem::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).associateBy { it.id }
+
+                    val mergedDefaults = DefaultServiceCatalog.items.map { defItem ->
+                        remoteItems[defItem.id] ?: defItem
+                    }
+                    val defaultIds = DefaultServiceCatalog.items.map { it.id }.toSet()
+                    val customItems = remoteItems.values.filter { it.id !in defaultIds }
+
+                    (mergedDefaults + customItems)
+                        .filter { includeInactive || it.active }
+                        .sortedWith(compareBy<ServiceCatalogItem> { it.sortOrder }.thenBy { it.title })
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == currentUserId) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, "services")
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun saveServiceCatalogItem(item: ServiceCatalogItem): Result<Unit> {
+        val docId = item.id.trim()
+            .ifBlank { "svc_${System.currentTimeMillis()}" }
+            .replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+            .take(64)
+        val docRef = db.collection("services").document(docId)
+        return try {
+            requireUserId()
+            val cleanTitle = item.title.trim().take(100)
+            val cleanDesc = item.description.trim().take(300)
+            val cleanCategory = item.category.trim().ifBlank { "General" }.take(40)
+            val cleanTime = item.estimatedTime.trim().ifBlank { "1 - 2 hrs" }.take(40)
+            require(cleanTitle.isNotEmpty()) { "Ingresa el nombre del servicio." }
+            require(item.priceMxn in 0.0..10_000_000.0) { "Ingresa un precio válido en MXN." }
+
+            val currency = NumberFormat.getCurrencyInstance(Locale("es", "MX"))
+            val cleanPriceLabel = item.priceLabel.trim()
+                .ifBlank { "${currency.format(item.priceMxn)} MXN" }
+                .take(40)
+
+            val payload = mapOf(
+                "title" to cleanTitle,
+                "description" to cleanDesc,
+                "priceMxn" to item.priceMxn,
+                "priceLabel" to cleanPriceLabel,
+                "category" to cleanCategory,
+                "estimatedTime" to cleanTime,
+                "active" to item.active,
+                "sortOrder" to item.sortOrder.coerceIn(0, 1000),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteServiceCatalogItem(serviceId: String): Result<Unit> {
+        val cleanId = serviceId.trim()
+        val docRef = db.collection("services").document(cleanId)
+        return try {
+            requireUserId()
+            val isDefault = DefaultServiceCatalog.items.any { it.id == cleanId }
+            if (isDefault) {
+                val defaultItem = DefaultServiceCatalog.items.first { it.id == cleanId }
+                return saveServiceCatalogItem(defaultItem.copy(active = false))
+            }
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docRef.path)
+            Result.failure(e)
+        }
     }
 
     companion object {

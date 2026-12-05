@@ -47,7 +47,7 @@ service cloud.firestore {
     function isValidTechnician(data) {
       return data.userId is string && data.userId == request.auth.uid &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
-             data.verifiedCode is string && data.verifiedCode == 'ADMIN-TECH' &&
+             data.verifiedCode is string && data.verifiedCode == 'SoporteGL' &&
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
@@ -70,7 +70,8 @@ service cloud.firestore {
              data.deviceModel is string &&
              data.deviceModel.size() >= 1 &&
              data.deviceModel.size() <= 100 &&
-             (!('issueDescription' in data) || (data.issueDescription is string && data.issueDescription.size() <= 300)) &&
+             (!('issueDescription' in data) || data.issueDescription == null || (data.issueDescription is string && data.issueDescription.size() <= 500)) &&
+             (!('finalPrice' in data) || data.finalPrice == null || (data.finalPrice is number && data.finalPrice >= 0 && data.finalPrice <= 10000000)) &&
              isValidServiceStatus(data.serviceStatus) &&
              data.lastMessage is string &&
              data.lastMessage.size() <= 300 &&
@@ -79,6 +80,31 @@ service cloud.firestore {
              data.unreadByClient is int && data.unreadByClient >= 0 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidServiceCatalogItem(data) {
+      return data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 100 &&
+             data.description is string &&
+             data.description.size() <= 300 &&
+             data.priceMxn is number &&
+             data.priceMxn >= 0 &&
+             data.priceMxn <= 10000000 &&
+             data.priceLabel is string &&
+             data.priceLabel.size() >= 1 &&
+             data.priceLabel.size() <= 40 &&
+             data.category is string &&
+             data.category.size() >= 1 &&
+             data.category.size() <= 40 &&
+             data.estimatedTime is string &&
+             data.estimatedTime.size() <= 40 &&
+             data.active is bool &&
+             data.sortOrder is int &&
+             data.sortOrder >= 0 &&
+             data.sortOrder <= 1000 &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
     }
 
     function isValidMessage(data) {
@@ -146,7 +172,7 @@ service cloud.firestore {
                        ]) &&
                        incoming().keys().hasOnly([
                          'orderCode', 'technicianId', 'clientUid', 'clientName',
-                         'deviceModel', 'issueDescription', 'serviceStatus',
+                         'deviceModel', 'issueDescription', 'finalPrice', 'serviceStatus',
                          'lastMessage', 'lastMessageSenderRole',
                          'unreadByTech', 'unreadByClient', 'createdAt', 'updatedAt'
                        ]) &&
@@ -160,14 +186,15 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        incoming().keys().hasOnly([
                          'orderCode', 'technicianId', 'clientUid', 'clientName',
-                         'deviceModel', 'issueDescription', 'serviceStatus',
+                         'deviceModel', 'issueDescription', 'finalPrice', 'serviceStatus',
                          'lastMessage', 'lastMessageSenderRole',
                          'unreadByTech', 'unreadByClient', 'createdAt', 'updatedAt'
                        ]) && (
                          (isTechnician() &&
                           incoming().diff(existing()).affectedKeys().hasOnly([
+                            'clientName', 'deviceModel', 'issueDescription', 'finalPrice',
                             'serviceStatus', 'lastMessage', 'lastMessageSenderRole',
-                            'unreadByTech', 'unreadByClient', 'issueDescription', 'updatedAt'
+                            'unreadByTech', 'unreadByClient', 'updatedAt'
                           ])) ||
                          ((!('clientUid' in existing()) || existing().clientUid == null) &&
                           incoming().clientUid == request.auth.uid &&
@@ -244,6 +271,24 @@ service cloud.firestore {
 
         allow delete: if false;
       }
+    }
+
+    // --- Collection: /services/{serviceId} ---
+    match /services/{serviceId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isSignedIn() &&
+                               isValidId(serviceId) &&
+                               isTechnician() &&
+                               incoming().keys().hasAll([
+                                 'title', 'description', 'priceMxn', 'priceLabel',
+                                 'category', 'estimatedTime', 'active', 'sortOrder', 'updatedAt'
+                               ]) &&
+                               incoming().keys().hasOnly([
+                                 'title', 'description', 'priceMxn', 'priceLabel',
+                                 'category', 'estimatedTime', 'active', 'sortOrder', 'updatedAt'
+                               ]) &&
+                               isValidServiceCatalogItem(incoming());
+      allow delete: if isSignedIn() && isValidId(serviceId) && isTechnician();
     }
   }
 }

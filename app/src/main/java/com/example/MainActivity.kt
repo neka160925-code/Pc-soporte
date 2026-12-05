@@ -177,6 +177,7 @@ private fun AuthenticatedPortal(
     val isVerifyingAccess by viewModel.isVerifyingAccess.collectAsStateWithLifecycle()
     val isBusyAction by viewModel.isBusyAction.collectAsStateWithLifecycle()
     val ordersState by viewModel.ordersState.collectAsStateWithLifecycle()
+    val catalogState by viewModel.catalogState.collectAsStateWithLifecycle()
     val statusFilter by viewModel.statusFilter.collectAsStateWithLifecycle()
     val newlyCreatedOrder by viewModel.newlyCreatedOrder.collectAsStateWithLifecycle()
     val activeOrder by viewModel.activeOrder.collectAsStateWithLifecycle()
@@ -237,21 +238,35 @@ private fun AuthenticatedPortal(
                 is PortalRoute.TechnicianPanel -> {
                     TechnicianDashboardScreen(
                         ordersState = ordersState,
+                        catalogState = catalogState,
                         selectedFilter = statusFilter,
                         isCreatingOrder = isBusyAction,
                         newlyCreatedOrder = newlyCreatedOrder,
                         onSelectFilter = viewModel::setStatusFilter,
                         onOpenOrderChat = viewModel::openOrderFromTechPanel,
                         onRequestSuggestedCode = { viewModel.suggestNextOrderCode() },
-                        onCreateOrder = { clientName, deviceModel, issue, preferredCode, onDone ->
+                        onCreateOrder = { clientName, deviceModel, issue, preferredCode, finalPrice, onDone ->
                             viewModel.createNewOrder(
                                 clientName = clientName,
                                 deviceModel = deviceModel,
                                 issueDescription = issue,
                                 preferredCode = preferredCode,
+                                finalPrice = finalPrice,
                                 onCreated = { onDone() }
                             )
                         },
+                        onUpdateOrder = { order, clientName, deviceModel, issue, finalPrice, onDone ->
+                            viewModel.updateOrderDetails(
+                                order = order,
+                                clientName = clientName,
+                                deviceModel = deviceModel,
+                                issueDescription = issue,
+                                finalPrice = finalPrice,
+                                onUpdated = onDone
+                            )
+                        },
+                        onSaveCatalogService = viewModel::saveCatalogService,
+                        onDeleteCatalogService = viewModel::deleteCatalogService,
                         onDismissCreatedOrder = viewModel::dismissNewlyCreatedOrder,
                         onSwitchCodeClick = viewModel::switchRoleOrCode,
                         onSignOutClick = performSignOut
@@ -263,11 +278,13 @@ private fun AuthenticatedPortal(
                         orderCode = currentRoute.orderCode,
                         order = activeOrder,
                         messagesState = chatMessagesState,
+                        catalogState = catalogState,
                         isTechSession = currentRoute.isTechSession,
                         isBusyAction = isBusyAction,
                         onBackToTechPanel = viewModel::backToTechnicianPanel,
                         onSwitchCode = viewModel::switchRoleOrCode,
                         onUpdateStatus = viewModel::updateServiceStatus,
+                        onUpdateOrderDetails = viewModel::updateOrderDetails,
                         onSendText = { order, text ->
                             viewModel.sendTextMessage(order, currentRoute.isTechSession, text)
                         },
@@ -278,6 +295,11 @@ private fun AuthenticatedPortal(
                             viewModel.sendImageMessage(order, currentRoute.isTechSession, caption, b64)
                         },
                         onRespondToQuote = viewModel::respondToQuote,
+                        onRequestCatalogService = { order, service ->
+                            viewModel.requestCatalogServiceInChat(order, currentRoute.isTechSession, service)
+                        },
+                        onSaveCatalogService = viewModel::saveCatalogService,
+                        onDeleteCatalogService = viewModel::deleteCatalogService,
                         onNotifyError = viewModel::emitNotice
                     )
                 }

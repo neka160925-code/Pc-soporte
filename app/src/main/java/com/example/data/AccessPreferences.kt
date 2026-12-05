@@ -24,7 +24,12 @@ class AccessPreferences(private val context: Context) {
     }
 
     suspend fun saveAccessCode(code: String) {
-        val normalized = code.trim().uppercase()
+        val trimmed = code.trim()
+        val normalized = if (trimmed.equals(TECH_MASTER_CODE, ignoreCase = true)) {
+            TECH_MASTER_CODE
+        } else {
+            trimmed.uppercase()
+        }
         context.accessDataStore.edit { prefs ->
             prefs[accessCodeKey] = normalized
         }

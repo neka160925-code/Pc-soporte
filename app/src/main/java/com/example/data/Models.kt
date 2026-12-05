@@ -6,7 +6,7 @@ import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
-const val TECH_MASTER_CODE = "ADMIN-TECH"
+const val TECH_MASTER_CODE = "SoporteGL"
 const val SHOP_ADMIN_EMAIL = "gh.toluca@integritymexico.com"
 
 enum class ServiceStatus(
@@ -72,6 +72,7 @@ data class ServiceOrder(
     val clientName: String = "",
     val deviceModel: String = "",
     val issueDescription: String? = null,
+    val finalPrice: Double? = null,
     val serviceStatus: String = ServiceStatus.EN_DIAGNOSTICO.key,
     val lastMessage: String = "",
     val lastMessageSenderRole: String = SenderRole.TECH.key,
@@ -110,6 +111,92 @@ data class ChatMessage(
 
     val quoteStatusEnum: QuoteStatus
         get() = QuoteStatus.fromKey(quoteStatus)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ServiceCatalogItem(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val description: String = "",
+    val priceMxn: Double = 0.0,
+    val priceLabel: String = "",
+    val category: String = "General",
+    val estimatedTime: String = "",
+    val active: Boolean = true,
+    val sortOrder: Int = 0,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+object DefaultServiceCatalog {
+    val items: List<ServiceCatalogItem> = listOf(
+        ServiceCatalogItem(
+            id = "svc_mantenimiento",
+            title = "Mantenimiento Preventivo / Limpieza interna",
+            description = "Limpieza profunda de polvo, cambio de pasta térmica de alto rendimiento y revisión de ventiladores.",
+            priceMxn = 550.0,
+            priceLabel = "$550 MXN",
+            category = "Mantenimiento",
+            estimatedTime = "1 - 2 hrs",
+            active = true,
+            sortOrder = 0
+        ),
+        ServiceCatalogItem(
+            id = "svc_formateo",
+            title = "Formateo e Instalación de Windows + Office",
+            description = "Respaldo básico, instalación limpia de Windows actualizado, controladores oficiales y paquetería Office.",
+            priceMxn = 650.0,
+            priceLabel = "$650 MXN",
+            category = "Software",
+            estimatedTime = "2 - 3 hrs",
+            active = true,
+            sortOrder = 1
+        ),
+        ServiceCatalogItem(
+            id = "svc_ssd_ram",
+            title = "Cambio a SSD / Ampliación de RAM",
+            description = "Instalación física, clonación de sistema o instalación limpia y optimización de arranque ultrarrápido.",
+            priceMxn = 450.0,
+            priceLabel = "Desde $450 MXN",
+            category = "Hardware",
+            estimatedTime = "1 - 2 hrs",
+            active = true,
+            sortOrder = 2
+        ),
+        ServiceCatalogItem(
+            id = "svc_diagnostico",
+            title = "Diagnóstico General",
+            description = "Revisión técnica de hardware, temperaturas, batería, almacenamiento y fallas de encendido o video.",
+            priceMxn = 250.0,
+            priceLabel = "$250 MXN",
+            category = "Diagnóstico",
+            estimatedTime = "30 - 60 min",
+            active = true,
+            sortOrder = 3
+        ),
+        ServiceCatalogItem(
+            id = "svc_optimizacion",
+            title = "Eliminación de Virus / Optimización",
+            description = "Limpieza profunda de malware, programas innecesarios, ajuste de inicio y mejora de velocidad sin borrar datos.",
+            priceMxn = 400.0,
+            priceLabel = "$400 MXN",
+            category = "Optimización",
+            estimatedTime = "1 - 2 hrs",
+            active = true,
+            sortOrder = 4
+        ),
+        ServiceCatalogItem(
+            id = "svc_pantalla_teclado",
+            title = "Reparación de Pantalla / Teclado",
+            description = "Evaluación y reemplazo profesional de display, bisagras o teclado en laptops (mano de obra base).",
+            priceMxn = 700.0,
+            priceLabel = "Desde $700 MXN",
+            category = "Reparación",
+            estimatedTime = "Según refacción",
+            active = true,
+            sortOrder = 5
+        )
+    )
 }
 
 sealed interface UiState<out T> {

@@ -39,11 +39,13 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.RequestQuote
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,6 +59,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -64,6 +70,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -89,6 +96,7 @@ import com.example.data.ImageCompression
 import com.example.data.MessageType
 import com.example.data.QuoteStatus
 import com.example.data.SenderRole
+import com.example.data.ServiceCatalogItem
 import com.example.data.ServiceOrder
 import com.example.data.ServiceStatus
 import com.example.data.UiState
@@ -113,15 +121,20 @@ fun SupportChatScreen(
     orderCode: String,
     order: ServiceOrder?,
     messagesState: UiState<List<ChatMessage>>,
+    catalogState: UiState<List<ServiceCatalogItem>>,
     isTechSession: Boolean,
     isBusyAction: Boolean,
     onBackToTechPanel: () -> Unit,
     onSwitchCode: () -> Unit,
     onUpdateStatus: (ServiceOrder, ServiceStatus) -> Unit,
+    onUpdateOrderDetails: (ServiceOrder, String, String, String, Double?, () -> Unit) -> Unit,
     onSendText: (ServiceOrder, String) -> Unit,
     onSendQuote: (ServiceOrder, String, Double, String, () -> Unit) -> Unit,
     onSendImage: (ServiceOrder, String, String) -> Unit,
     onRespondToQuote: (ServiceOrder, String, QuoteStatus) -> Unit,
+    onRequestCatalogService: (ServiceOrder, ServiceCatalogItem) -> Unit,
+    onSaveCatalogService: (ServiceCatalogItem, () -> Unit) -> Unit,
+    onDeleteCatalogService: (String) -> Unit,
     onNotifyError: (String) -> Unit
 ) {
     if (isTechSession) {
@@ -132,8 +145,10 @@ fun SupportChatScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
+    var selectedTab by remember { mutableIntStateOf(0) }
     var messageInput by remember { mutableStateOf("") }
     var showQuoteDialog by remember { mutableStateOf(false) }
+    var showEditOrderDialog by remember { mutableStateOf(false) }
     var pendingImageBase64 by remember { mutableStateOf<String?>(null) }
     var pendingImageBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
     var pendingImageCaption by remember { mutableStateOf("") }
@@ -266,21 +281,19 @@ fun SupportChatScreen(
                     }
                 },
                 actions = {
-                    if (isTechSession && order != null) {
+                    if (order != null) {
                         IconButton(
                             onClick = {
-                                shareOrderCode(
+                                shareFullOrderSummary(
                                     context = context,
-                                    orderCode = order.orderCode,
-                                    clientName = order.clientName,
-                                    deviceModel = order.deviceModel
+                                    order = order
                                 )
                             },
                             modifier = Modifier.testTag("chat_share_code_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Share,
-                                contentDescription = stringResource(R.string.share_code_title),
+                                contentDescription = "Compartir Orden",
                                 tint = CyberCyan
                             )
                         }
@@ -300,14 +313,15 @@ fun SupportChatScreen(
             )
         },
         bottomBar = {
-            Surface(
-                color = CyberSurface,
-                border = BorderStroke(1.dp, CyberBorder),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .imePadding()
-            ) {
+            if (selectedTab == 0) {
+                Surface(
+                    color = CyberSurface,
+                    border = BorderStroke(1.dp, CyberBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .imePadding()
+                ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -424,6 +438,7 @@ fun SupportChatScreen(
                 }
             }
         }
+        }
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -431,13 +446,84 @@ fun SupportChatScreen(
                 .padding(innerPadding),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            if (order != null) {
-                LiveServiceStatusBar(
-                    currentStatus = order.statusEnum,
-                    isTechnician = isTechSession,
-                    onStatusSelected = { newStatus -> onUpdateStatus(order, newStatus) }
+            TabRow(
+                selectedTabIndex = selectedTab,
+                containerColor = CyberSurface,
+                contentColor = CyberCyan,
+                indicator = { tabPositions ->
+                    TabRowDefaults.SecondaryIndicator(
+                        modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
+                        color = CyberNeonGreen
+                    )
+                },
+                modifier = Modifier.widthIn(max = 720.dp)
+            ) {
+                Tab(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    text = {
+                        Text(
+                            text = "Chat en Vivo",
+                            fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Medium
+                        )
+                    },
+                    selectedContentColor = CyberNeonGreen,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("chat_tab_messages")
+                )
+                Tab(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Filled.Storefront,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = "Catálogo de Servicios",
+                            fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Medium
+                        )
+                    },
+                    selectedContentColor = CyberCyan,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("chat_tab_catalog")
                 )
             }
+
+            if (selectedTab == 1) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .widthIn(max = 720.dp)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                ) {
+                    ServiceCatalogPane(
+                        catalogState = catalogState,
+                        isTechnician = isTechSession,
+                        isBusyAction = isBusyAction,
+                        canRequestInChat = order != null,
+                        onRequestService = { service ->
+                            order?.let { currentOrder ->
+                                onRequestCatalogService(currentOrder, service)
+                                selectedTab = 0
+                            }
+                        },
+                        onSaveService = onSaveCatalogService,
+                        onDeleteService = onDeleteCatalogService
+                    )
+                }
+            } else {
+                if (order != null) {
+                    LiveServiceStatusBar(
+                        currentStatus = order.statusEnum,
+                        isTechnician = isTechSession,
+                        onStatusSelected = { newStatus -> onUpdateStatus(order, newStatus) }
+                    )
+                }
 
             if (isProcessingImage) {
                 Row(
@@ -503,7 +589,14 @@ fun SupportChatScreen(
                         ) {
                             if (order != null) {
                                 item(key = "order_summary_pin") {
-                                    OrderPinnedSummaryCard(order = order, isTechSession = isTechSession)
+                                    OrderPinnedSummaryCard(
+                                        order = order,
+                                        isTechSession = isTechSession,
+                                        onShareOrderClick = {
+                                            shareFullOrderSummary(context = context, order = order)
+                                        },
+                                        onEditOrderClick = { showEditOrderDialog = true }
+                                    )
                                 }
                             }
 
@@ -551,7 +644,22 @@ fun SupportChatScreen(
                     }
                 }
             }
+            }
         }
+    }
+
+    if (showEditOrderDialog && order != null) {
+        CreateOrderDialog(
+            initialSuggestedCode = order.orderCode,
+            isSubmitting = isBusyAction,
+            existingOrder = order,
+            onDismiss = { showEditOrderDialog = false },
+            onConfirm = { clientName, deviceModel, issue, _, finalPrice ->
+                onUpdateOrderDetails(order, clientName, deviceModel, issue, finalPrice) {
+                    showEditOrderDialog = false
+                }
+            }
+        )
     }
 
     if (showQuoteDialog && order != null) {
@@ -675,7 +783,9 @@ fun SupportChatScreen(
 @Composable
 private fun OrderPinnedSummaryCard(
     order: ServiceOrder,
-    isTechSession: Boolean
+    isTechSession: Boolean,
+    onShareOrderClick: () -> Unit,
+    onEditOrderClick: () -> Unit
 ) {
     Surface(
         color = CyberSurface,
@@ -689,7 +799,10 @@ private fun OrderPinnedSummaryCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Icon(
                         imageVector = Icons.Filled.Computer,
                         contentDescription = null,
@@ -704,7 +817,20 @@ private fun OrderPinnedSummaryCard(
                     )
                 }
 
-                if (isTechSession) {
+                if (order.finalPrice != null) {
+                    Surface(
+                        color = CyberGreenContainer,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, CyberNeonGreen.copy(alpha = 0.45f))
+                    ) {
+                        Text(
+                            text = "Precio Final: ${formatMxnPrice(order.finalPrice)}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = CyberNeonGreen,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                } else if (isTechSession) {
                     Text(
                         text = if (order.clientUid != null) "Cliente conectado" else "Sin vincular",
                         style = MaterialTheme.typography.labelSmall,
@@ -715,10 +841,56 @@ private fun OrderPinnedSummaryCard(
             if (!order.issueDescription.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Diagnóstico inicial: ${order.issueDescription}",
+                    text = "Servicio / notas: ${order.issueDescription}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (isTechSession) {
+                    OutlinedButton(
+                        onClick = onEditOrderClick,
+                        border = BorderStroke(1.dp, CyberBorder),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("chat_edit_order_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Edit,
+                            contentDescription = "Editar orden",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Editar Orden", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onShareOrderClick,
+                    border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.7f)),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("chat_pin_share_order_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Share,
+                        contentDescription = "Compartir Orden",
+                        tint = CyberCyan,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Compartir Orden", style = MaterialTheme.typography.labelMedium, color = CyberCyan)
+                }
             }
         }
     }

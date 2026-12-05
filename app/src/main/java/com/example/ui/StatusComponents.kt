@@ -38,7 +38,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.ServiceOrder
 import com.example.data.ServiceStatus
+import java.text.NumberFormat
+import java.util.Locale
 import com.example.ui.theme.CyberAmber
 import com.example.ui.theme.CyberAmberContainer
 import com.example.ui.theme.CyberBackground
@@ -222,25 +226,54 @@ fun LiveServiceStatusBar(
     }
 }
 
-fun shareOrderCode(
-    context: Context,
-    orderCode: String,
-    clientName: String,
-    deviceModel: String
-) {
-    val message = buildString {
-        appendLine("Hola $clientName,")
-        appendLine("Tu equipo ($deviceModel) ya está registrado en TechSoporte Lab.")
-        appendLine()
-        appendLine("Usa este código en la app para ver el estado en vivo y chatear con tu técnico:")
-        append("Código de orden: $orderCode")
+fun formatMxnPrice(amount: Double): String {
+    val currency = NumberFormat.getCurrencyInstance(Locale("es", "MX"))
+    return "${currency.format(amount)} MXN"
+}
+
+fun buildAppDownloadUrl(context: Context): String {
+    val repo = try {
+        context.getString(R.string.github_repo).trim().removePrefix("https://github.com/").trim('/')
+    } catch (_: Exception) {
+        ""
     }
+    return if (repo.contains("/")) {
+        "https://github.com/$repo/releases/latest"
+    } else {
+        "https://github.com"
+    }
+}
+
+fun shareFullOrderSummary(
+    context: Context,
+    order: ServiceOrder
+) {
+    val serviceDetails = order.issueDescription?.trim()?.takeIf { it.isNotBlank() }
+        ?: "Revisión y diagnóstico general"
+    val priceText = order.finalPrice?.let { formatMxnPrice(it) }
+        ?: "Por definir / En cotización"
+    val downloadUrl = buildAppDownloadUrl(context)
+
+    val message = buildString {
+        appendLine("TechSoporte Lab — Resumen de Orden de Servicio")
+        appendLine()
+        appendLine("Código de Orden: ${order.orderCode}")
+        appendLine("Cliente: ${order.clientName}")
+        appendLine("Equipo: ${order.deviceModel}")
+        appendLine("Servicio a realizar: $serviceDetails")
+        appendLine("Estado actual: ${order.statusEnum.label}")
+        appendLine("Precio Final: $priceText")
+        appendLine()
+        appendLine("Descarga la app TechSoporte para seguir tu orden en vivo:")
+        append(downloadUrl)
+    }
+
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, "Código de soporte TechSoporte: $orderCode")
+        putExtra(Intent.EXTRA_SUBJECT, "TechSoporte Lab - Orden ${order.orderCode}")
         putExtra(Intent.EXTRA_TEXT, message)
     }
-    context.startActivity(Intent.createChooser(intent, "Compartir código $orderCode"))
+    context.startActivity(Intent.createChooser(intent, "Compartir Orden ${order.orderCode}"))
 }
 
 fun copyOrderCodeToClipboard(context: Context, orderCode: String) {

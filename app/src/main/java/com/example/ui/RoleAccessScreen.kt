@@ -26,8 +26,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.Computer
-import androidx.compose.material.icons.filled.Engineering
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -62,8 +60,6 @@ import com.example.R
 import com.example.ui.theme.CyberBackground
 import com.example.ui.theme.CyberBorder
 import com.example.ui.theme.CyberCyan
-import com.example.ui.theme.CyberCyanContainer
-import com.example.ui.theme.CyberGreenContainer
 import com.example.ui.theme.CyberNeonGreen
 import com.example.ui.theme.CyberSurface
 import com.example.ui.theme.CyberSurfaceElevated
@@ -201,7 +197,7 @@ fun RoleAccessScreen(
                     OutlinedTextField(
                         value = codeInput,
                         onValueChange = {
-                            codeInput = it.uppercase()
+                            codeInput = it.take(32)
                             if (errorMessage != null) onClearError()
                         },
                         label = { Text(stringResource(R.string.role_code_label)) },
@@ -219,7 +215,7 @@ fun RoleAccessScreen(
                             fontWeight = FontWeight.Bold
                         ),
                         keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Characters,
+                            capitalization = KeyboardCapitalization.None,
                             imeAction = ImeAction.Done
                         ),
                         keyboardActions = KeyboardActions(
@@ -293,74 +289,6 @@ fun RoleAccessScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Role Guide Cards
-            Surface(
-                color = CyberSurface,
-                shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(1.dp, CyberBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    RoleHintRow(
-                        icon = Icons.Filled.Computer,
-                        tint = CyberCyan,
-                        container = CyberCyanContainer,
-                        title = "Modo Cliente",
-                        description = stringResource(R.string.role_hint_client)
-                    )
-                    RoleHintRow(
-                        icon = Icons.Filled.Engineering,
-                        tint = CyberNeonGreen,
-                        container = CyberGreenContainer,
-                        title = "Modo Técnico",
-                        description = stringResource(R.string.role_hint_tech)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RoleHintRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    tint: androidx.compose.ui.graphics.Color,
-    container: androidx.compose.ui.graphics.Color,
-    title: String,
-    description: String
-) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Surface(
-            color = container,
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.size(38.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Column {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }

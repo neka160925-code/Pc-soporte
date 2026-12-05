@@ -25,9 +25,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,13 +40,19 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.ServiceCatalogItem
 import com.example.data.ServiceOrder
 import com.example.data.ServiceStatus
 import com.example.data.UiState
@@ -78,20 +87,40 @@ import kotlinx.coroutines.launch
 @Composable
 fun TechnicianDashboardScreen(
     ordersState: UiState<List<ServiceOrder>>,
+    catalogState: UiState<List<ServiceCatalogItem>>,
     selectedFilter: ServiceStatus?,
     isCreatingOrder: Boolean,
     newlyCreatedOrder: ServiceOrder?,
     onSelectFilter: (ServiceStatus?) -> Unit,
     onOpenOrderChat: (String) -> Unit,
     onRequestSuggestedCode: suspend () -> String,
-    onCreateOrder: (clientName: String, deviceModel: String, issue: String, preferredCode: String?, onDone: () -> Unit) -> Unit,
+    onCreateOrder: (
+        clientName: String,
+        deviceModel: String,
+        issue: String,
+        preferredCode: String?,
+        finalPrice: Double?,
+        onDone: () -> Unit
+    ) -> Unit,
+    onUpdateOrder: (
+        order: ServiceOrder,
+        clientName: String,
+        deviceModel: String,
+        issue: String,
+        finalPrice: Double?,
+        onDone: () -> Unit
+    ) -> Unit,
+    onSaveCatalogService: (ServiceCatalogItem, () -> Unit) -> Unit,
+    onDeleteCatalogService: (String) -> Unit,
     onDismissCreatedOrder: () -> Unit,
     onSwitchCodeClick: () -> Unit,
     onSignOutClick: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var selectedTab by remember { mutableIntStateOf(0) }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var editingOrder by remember { mutableStateOf<ServiceOrder?>(null) }
     var suggestedCode by remember { mutableStateOf("ORD-101") }
 
     Scaffold(
@@ -106,7 +135,11 @@ fun TechnicianDashboardScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = "Órdenes activas en tiempo real",
+                            text = if (selectedTab == 0) {
+                                "Órdenes activas en tiempo real"
+                            } else {
+                                "Configuración de precios y servicios"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = CyberCyan
                         )
@@ -140,22 +173,24 @@ fun TechnicianDashboardScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    scope.launch {
-                        suggestedCode = onRequestSuggestedCode()
-                        showCreateDialog = true
-                    }
-                },
-                containerColor = CyberNeonGreen,
-                contentColor = CyberBackground,
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.testTag("fab_new_order")
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Add,
-                    contentDescription = stringResource(R.string.tech_new_order_cd)
-                )
+            if (selectedTab == 0) {
+                FloatingActionButton(
+                    onClick = {
+                        scope.launch {
+                            suggestedCode = onRequestSuggestedCode()
+                            showCreateDialog = true
+                        }
+                    },
+                    containerColor = CyberNeonGreen,
+                    contentColor = CyberBackground,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.testTag("fab_new_order")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Add,
+                        contentDescription = stringResource(R.string.tech_new_order_cd)
+                    )
+                }
             }
         }
     ) { innerPadding ->
@@ -170,6 +205,63 @@ fun TechnicianDashboardScreen(
                     .fillMaxSize()
                     .widthIn(max = 720.dp)
             ) {
+                TabRow(
+                    selectedTabIndex = selectedTab,
+                    containerColor = CyberSurface,
+                    contentColor = CyberCyan,
+                    indicator = { tabPositions ->
+                        TabRowDefaults.SecondaryIndicator(
+                            modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
+                            color = CyberNeonGreen
+                        )
+                    }
+                ) {
+                    Tab(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        text = {
+                            Text(
+                                text = "Órdenes",
+                                fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Medium
+                            )
+                        },
+                        selectedContentColor = CyberNeonGreen,
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("tech_tab_orders")
+                    )
+                    Tab(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Filled.Storefront,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = "Catálogo de Servicios",
+                                fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Medium
+                            )
+                        },
+                        selectedContentColor = CyberCyan,
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("tech_tab_catalog")
+                    )
+                }
+
+                if (selectedTab == 1) {
+                    ServiceCatalogPane(
+                        catalogState = catalogState,
+                        isTechnician = true,
+                        isBusyAction = isCreatingOrder,
+                        canRequestInChat = false,
+                        onRequestService = {},
+                        onSaveService = onSaveCatalogService,
+                        onDeleteService = onDeleteCatalogService
+                    )
+                } else {
                 when (ordersState) {
                     is UiState.Loading -> {
                         Box(
@@ -331,12 +423,11 @@ fun TechnicianDashboardScreen(
                                     OrderSummaryCard(
                                         order = order,
                                         onClick = { onOpenOrderChat(order.orderCode) },
+                                        onEditClick = { editingOrder = order },
                                         onShareClick = {
-                                            shareOrderCode(
+                                            shareFullOrderSummary(
                                                 context = context,
-                                                orderCode = order.orderCode,
-                                                clientName = order.clientName,
-                                                deviceModel = order.deviceModel
+                                                order = order
                                             )
                                         }
                                     )
@@ -344,6 +435,7 @@ fun TechnicianDashboardScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -354,9 +446,24 @@ fun TechnicianDashboardScreen(
             initialSuggestedCode = suggestedCode,
             isSubmitting = isCreatingOrder,
             onDismiss = { showCreateDialog = false },
-            onConfirm = { clientName, deviceModel, issue, customCode ->
-                onCreateOrder(clientName, deviceModel, issue, customCode) {
+            onConfirm = { clientName, deviceModel, issue, customCode, finalPrice ->
+                onCreateOrder(clientName, deviceModel, issue, customCode, finalPrice) {
                     showCreateDialog = false
+                }
+            }
+        )
+    }
+
+    val orderToEdit = editingOrder
+    if (orderToEdit != null) {
+        CreateOrderDialog(
+            initialSuggestedCode = orderToEdit.orderCode,
+            isSubmitting = isCreatingOrder,
+            existingOrder = orderToEdit,
+            onDismiss = { editingOrder = null },
+            onConfirm = { clientName, deviceModel, issue, _, finalPrice ->
+                onUpdateOrder(orderToEdit, clientName, deviceModel, issue, finalPrice) {
+                    editingOrder = null
                 }
             }
         )
@@ -366,11 +473,9 @@ fun TechnicianDashboardScreen(
         OrderCreatedShareDialog(
             order = newlyCreatedOrder,
             onShare = {
-                shareOrderCode(
+                shareFullOrderSummary(
                     context = context,
-                    orderCode = newlyCreatedOrder.orderCode,
-                    clientName = newlyCreatedOrder.clientName,
-                    deviceModel = newlyCreatedOrder.deviceModel
+                    order = newlyCreatedOrder
                 )
             },
             onCopy = {
@@ -418,6 +523,7 @@ private fun MetricTile(
 private fun OrderSummaryCard(
     order: ServiceOrder,
     onClick: () -> Unit,
+    onEditClick: () -> Unit,
     onShareClick: () -> Unit
 ) {
     Card(
@@ -440,7 +546,8 @@ private fun OrderSummaryCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Surface(
                         color = CyberSurfaceElevated,
@@ -457,18 +564,19 @@ private fun OrderSummaryCard(
                     ServiceStatusBadge(status = order.statusEnum)
                 }
 
-                IconButton(
-                    onClick = onShareClick,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .testTag("share_code_${order.orderCode}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Share,
-                        contentDescription = stringResource(R.string.share_code_title),
-                        tint = CyberCyan,
-                        modifier = Modifier.size(20.dp)
-                    )
+                if (order.finalPrice != null) {
+                    Surface(
+                        color = CyberGreenContainer,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, CyberNeonGreen.copy(alpha = 0.45f))
+                    ) {
+                        Text(
+                            text = formatMxnPrice(order.finalPrice),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = CyberNeonGreen,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
                 }
             }
 
@@ -497,6 +605,17 @@ private fun OrderSummaryCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (!order.issueDescription.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = order.issueDescription,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CyberCyan.copy(alpha = 0.9f),
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -542,6 +661,51 @@ private fun OrderSummaryCard(
                             )
                         }
                     }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onEditClick,
+                    border = BorderStroke(1.dp, CyberBorder),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("edit_order_${order.orderCode}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Edit,
+                        contentDescription = "Editar orden",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Editar", color = MaterialTheme.colorScheme.onSurface)
+                }
+
+                OutlinedButton(
+                    onClick = onShareClick,
+                    border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.7f)),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .weight(1.3f)
+                        .testTag("share_code_${order.orderCode}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Share,
+                        contentDescription = "Compartir Orden",
+                        tint = CyberCyan,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Compartir Orden", color = CyberCyan, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

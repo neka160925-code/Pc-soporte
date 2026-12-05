@@ -15,7 +15,7 @@
         },
         "verifiedCode": {
           "type": "string",
-          "description": "Master technician verification code (ADMIN-TECH)."
+          "description": "Master technician verification code (SoporteGL)."
         },
         "createdAt": {
           "type": "string",
@@ -27,7 +27,7 @@
     },
     "ServiceOrder": {
       "title": "ServiceOrder",
-      "description": "Computer repair service order with live status, client info, and unread counters.",
+      "description": "Computer repair service order with live status, client info, final price, and unread counters.",
       "type": "object",
       "properties": {
         "orderCode": {
@@ -52,7 +52,11 @@
         },
         "issueDescription": {
           "type": "string",
-          "description": "Initial reported problem or diagnostic summary."
+          "description": "Service description, diagnosis, or technical notes."
+        },
+        "finalPrice": {
+          "type": "number",
+          "description": "Optional final service price in MXN."
         },
         "serviceStatus": {
           "type": "string",
@@ -173,6 +177,33 @@
         "technicianId",
         "createdAt"
       ]
+    },
+    "ServiceCatalogItem": {
+      "title": "ServiceCatalogItem",
+      "description": "Configurable catalog entry of computer repair services and MXN reference prices.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "priceMxn": { "type": "number" },
+        "priceLabel": { "type": "string" },
+        "category": { "type": "string" },
+        "estimatedTime": { "type": "string" },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "description",
+        "priceMxn",
+        "priceLabel",
+        "category",
+        "estimatedTime",
+        "active",
+        "sortOrder",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -193,6 +224,12 @@
         "$ref": "#/entities/ChatMessage"
       },
       "description": "Real-time messages, highlighted quotes, and photo attachments per order."
+    },
+    "/services/{serviceId}": {
+      "schema": {
+        "$ref": "#/entities/ServiceCatalogItem"
+      },
+      "description": "Configurable computer repair services catalog with MXN prices."
     }
   }
 }

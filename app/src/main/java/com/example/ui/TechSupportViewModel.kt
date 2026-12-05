@@ -7,6 +7,7 @@ import com.example.data.AccessPreferences
 import com.example.data.ChatMessage
 import com.example.data.QuoteStatus
 import com.example.data.SenderRole
+import com.example.data.ServiceCatalogItem
 import com.example.data.ServiceOrder
 import com.example.data.ServiceStatus
 import com.example.data.TECH_MASTER_CODE
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
@@ -151,6 +153,32 @@ class TechSupportViewModel(
             initialValue = UiState.Loading
         )
 
+    val catalogState: StateFlow<UiState<List<ServiceCatalogItem>>> = combine(
+        isTechModeEnabled,
+        activeChatTarget
+    ) { techPanelActive, chatTarget ->
+        techPanelActive || (chatTarget?.isTechSession == true)
+    }.flatMapLatest { isTech ->
+        repository.observeServiceCatalog(
+            currentUserId = currentUserId,
+            includeInactive = isTech
+        )
+            .map<List<ServiceCatalogItem>, UiState<List<ServiceCatalogItem>>> { UiState.Success(it) }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                val rootError = firestoreError ?: error
+                Log.w(TAG, "Error observing service catalog", rootError)
+                emit(UiState.Error(rootError.message ?: "No se pudo cargar el catálogo de servicios."))
+            }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = UiState.Loading
+    )
+
     init {
         restoreSavedAccessCode()
         observeActiveOrderSync()
@@ -199,21 +227,27 @@ class TechSupportViewModel(
     }
 
     fun submitAccessCode(rawCode: String) {
-        val normalized = rawCode.trim().uppercase()
-        if (normalized.isEmpty()) {
+        val trimmed = rawCode.trim()
+        if (trimmed.isEmpty()) {
             _accessError.value = "Ingresa un código de acceso válido."
             return
+        }
+        val normalized = if (trimmed.equals(TECH_MASTER_CODE, ignoreCase = true)) {
+            TECH_MASTER_CODE
+        } else {
+            trimmed.uppercase()
         }
         viewModelScope.launch {
             authenticateCode(normalized, persistOnSuccess = true)
         }
     }
 
-    private suspend fun authenticateCode(normalized: String, persistOnSuccess: Boolean) {
+    private suspend fun authenticateCode(rawCode: String, persistOnSuccess: Boolean) {
         _isVerifyingAccess.value = true
         _accessError.value = null
+        val trimmed = rawCode.trim()
 
-        if (normalized == TECH_MASTER_CODE) {
+        if (trimmed.equals(TECH_MASTER_CODE, ignoreCase = true)) {
             val result = repository.verifyTechnicianAccess(currentUserName)
             _isVerifyingAccess.value = false
             result.fold(
@@ -232,6 +266,7 @@ class TechSupportViewModel(
                 }
             )
         } else {
+            val normalized = trimmed.uppercase()
             val result = repository.openOrderByCode(normalized, currentUserEmail)
             _isVerifyingAccess.value = false
             result.fold(
@@ -303,6 +338,7 @@ class TechSupportViewModel(
         deviceModel: String,
         issueDescription: String,
         preferredCode: String?,
+        finalPrice: Double?,
         onCreated: (ServiceOrder) -> Unit
     ) {
         viewModelScope.launch {
@@ -311,7 +347,8 @@ class TechSupportViewModel(
                 clientName = clientName,
                 deviceModel = deviceModel,
                 issueDescription = issueDescription,
-                preferredCode = preferredCode
+                preferredCode = preferredCode,
+                finalPrice = finalPrice
             )
             _isBusyAction.value = false
             result.fold(
@@ -324,6 +361,83 @@ class TechSupportViewModel(
                 }
             )
         }
+    }
+
+    fun updateOrderDetails(
+        order: ServiceOrder,
+        clientName: String,
+        deviceModel: String,
+        issueDescription: String,
+        finalPrice: Double?,
+        onUpdated: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusyAction.value = true
+            val result = repository.updateOrderDetails(
+                order = order,
+                clientName = clientName,
+                deviceModel = deviceModel,
+                issueDescription = issueDescription,
+                finalPrice = finalPrice
+            )
+            _isBusyAction.value = false
+            result.fold(
+                onSuccess = {
+                    _uiMessages.tryEmit("Orden ${order.orderCode} actualizada.")
+                    onUpdated()
+                },
+                onFailure = { error ->
+                    _uiMessages.tryEmit(error.localizedMessage ?: "No se pudo actualizar la orden.")
+                }
+            )
+        }
+    }
+
+    fun saveCatalogService(item: ServiceCatalogItem, onSaved: () -> Unit) {
+        viewModelScope.launch {
+            _isBusyAction.value = true
+            val result = repository.saveServiceCatalogItem(item)
+            _isBusyAction.value = false
+            result.fold(
+                onSuccess = {
+                    _uiMessages.tryEmit("Servicio guardado en el catálogo.")
+                    onSaved()
+                },
+                onFailure = { error ->
+                    _uiMessages.tryEmit(error.localizedMessage ?: "No se pudo guardar el servicio.")
+                }
+            )
+        }
+    }
+
+    fun deleteCatalogService(serviceId: String) {
+        viewModelScope.launch {
+            _isBusyAction.value = true
+            val result = repository.deleteServiceCatalogItem(serviceId)
+            _isBusyAction.value = false
+            result.fold(
+                onSuccess = {
+                    _uiMessages.tryEmit("Catálogo actualizado.")
+                },
+                onFailure = { error ->
+                    _uiMessages.tryEmit(error.localizedMessage ?: "No se pudo actualizar el catálogo.")
+                }
+            )
+        }
+    }
+
+    fun requestCatalogServiceInChat(
+        order: ServiceOrder,
+        isTechSession: Boolean,
+        item: ServiceCatalogItem
+    ) {
+        val priceSummary = item.priceLabel.ifBlank { formatMxnPrice(item.priceMxn) }
+        val text = if (isTechSession) {
+            "Servicio recomendado del catálogo: ${item.title} ($priceSummary). ${item.description}"
+        } else {
+            "Solicitud de servicio (${order.orderCode}): ${item.title} — Precio de referencia: $priceSummary. ¿Podemos agregarlo o revisarlo para mi equipo?"
+        }
+        sendTextMessage(order, isTechSession, text.take(1000))
     }
 
     fun dismissNewlyCreatedOrder() {

@@ -10,8 +10,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Refresh
@@ -38,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.ServiceOrder
 import com.example.ui.theme.CyberBackground
@@ -53,13 +58,34 @@ import kotlin.random.Random
 fun CreateOrderDialog(
     initialSuggestedCode: String,
     isSubmitting: Boolean,
+    existingOrder: ServiceOrder? = null,
     onDismiss: () -> Unit,
-    onConfirm: (clientName: String, deviceModel: String, issueDescription: String, preferredCode: String) -> Unit
+    onConfirm: (
+        clientName: String,
+        deviceModel: String,
+        issueDescription: String,
+        preferredCode: String,
+        finalPrice: Double?
+    ) -> Unit
 ) {
-    var clientName by remember { mutableStateOf("") }
-    var deviceModel by remember { mutableStateOf("") }
-    var issueDescription by remember { mutableStateOf("") }
-    var orderCode by remember(initialSuggestedCode) { mutableStateOf(initialSuggestedCode) }
+    val isEditMode = existingOrder != null
+    var clientName by remember(existingOrder) { mutableStateOf(existingOrder?.clientName.orEmpty()) }
+    var deviceModel by remember(existingOrder) { mutableStateOf(existingOrder?.deviceModel.orEmpty()) }
+    var issueDescription by remember(existingOrder) { mutableStateOf(existingOrder?.issueDescription.orEmpty()) }
+    var orderCode by remember(initialSuggestedCode, existingOrder) {
+        mutableStateOf(existingOrder?.orderCode ?: initialSuggestedCode)
+    }
+    var priceInput by remember(existingOrder) {
+        mutableStateOf(
+            existingOrder?.finalPrice?.let { price ->
+                if (price % 1.0 == 0.0) price.toInt().toString() else price.toString()
+            }.orEmpty()
+        )
+    }
+
+    val normalizedPrice = priceInput.trim().replace(',', '.').takeIf { it.isNotEmpty() }
+    val parsedFinalPrice = normalizedPrice?.toDoubleOrNull()
+    val isPriceValid = normalizedPrice == null || (parsedFinalPrice != null && parsedFinalPrice in 0.0..10_000_000.0)
 
     AlertDialog(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
@@ -68,31 +94,41 @@ fun CreateOrderDialog(
         textContentColor = MaterialTheme.colorScheme.onSurface,
         title = {
             Text(
-                text = "Registrar Nueva Orden",
+                text = if (isEditMode) "Editar Orden ${existingOrder?.orderCode}" else "Registrar Nueva Orden",
                 style = MaterialTheme.typography.headlineSmall
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 OutlinedTextField(
                     value = orderCode,
-                    onValueChange = { orderCode = it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch == '-' }.take(20) },
+                    onValueChange = {
+                        if (!isEditMode) {
+                            orderCode = it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch == '-' }.take(20)
+                        }
+                    },
+                    enabled = !isEditMode,
                     label = { Text("Código único de orden") },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     trailingIcon = {
-                        IconButton(
-                            onClick = {
-                                val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-                                val suffix = (1..4).map { chars[Random.nextInt(chars.length)] }.joinToString("")
-                                orderCode = "ORD-$suffix"
+                        if (!isEditMode) {
+                            IconButton(
+                                onClick = {
+                                    val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+                                    val suffix = (1..4).map { chars[Random.nextInt(chars.length)] }.joinToString("")
+                                    orderCode = "ORD-$suffix"
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = "Generar nuevo código",
+                                    tint = CyberCyan
+                                )
                             }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Refresh,
-                                contentDescription = "Generar nuevo código",
-                                tint = CyberCyan
-                            )
                         }
                     },
                     colors = OutlinedTextFieldDefaults.colors(
@@ -145,10 +181,10 @@ fun CreateOrderDialog(
 
                 OutlinedTextField(
                     value = issueDescription,
-                    onValueChange = { issueDescription = it.take(300) },
-                    label = { Text("Falla o diagnóstico inicial (opcional)") },
-                    placeholder = { Text("Ej. Pantalla sin imagen y ventilador ruidoso") },
-                    maxLines = 3,
+                    onValueChange = { issueDescription = it.take(500) },
+                    label = { Text("Servicio a realizar / diagnóstico y notas") },
+                    placeholder = { Text("Ej. Limpieza interna, cambio de pasta térmica y SSD") },
+                    maxLines = 4,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = CyberCyan,
                         unfocusedBorderColor = CyberBorder,
@@ -160,17 +196,50 @@ fun CreateOrderDialog(
                         .fillMaxWidth()
                         .testTag("create_order_issue_input")
                 )
+
+                OutlinedTextField(
+                    value = priceInput,
+                    onValueChange = { input ->
+                        val cleaned = input.replace(',', '.')
+                        if (cleaned.count { it == '.' } <= 1 && cleaned.all { it.isDigit() || it == '.' }) {
+                            priceInput = cleaned.take(10)
+                        }
+                    },
+                    label = { Text("Precio Final ($ MXN)") },
+                    placeholder = { Text("Ej. 850.00 (opcional)") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.AttachMoney,
+                            contentDescription = null,
+                            tint = CyberNeonGreen
+                        )
+                    },
+                    singleLine = true,
+                    isError = !isPriceValid,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CyberNeonGreen,
+                        unfocusedBorderColor = CyberBorder,
+                        focusedContainerColor = CyberSurfaceElevated,
+                        unfocusedContainerColor = CyberSurfaceElevated
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("create_order_price_input")
+                )
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    onConfirm(clientName, deviceModel, issueDescription, orderCode)
+                    onConfirm(clientName, deviceModel, issueDescription, orderCode, parsedFinalPrice)
                 },
                 enabled = !isSubmitting &&
                     clientName.isNotBlank() &&
                     deviceModel.isNotBlank() &&
-                    orderCode.length >= 4,
+                    orderCode.length >= 4 &&
+                    isPriceValid,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = CyberNeonGreen,
                     contentColor = CyberBackground
@@ -184,7 +253,10 @@ fun CreateOrderDialog(
                         strokeWidth = 2.dp
                     )
                 } else {
-                    Text("Crear Orden", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (isEditMode) "Guardar Cambios" else "Crear Orden",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         },

@@ -47,13 +47,13 @@ test("Unauthenticated users cannot read or write technicians, orders, or message
     unauthDb.collection("technicians").doc(TECH_UID).set({
       userId: TECH_UID,
       displayName: "Carlos",
-      verifiedCode: "ADMIN-TECH",
+      verifiedCode: "SoporteGL",
       createdAt: new Date(Date.now() - 1000),
     })
   );
 });
 
-test("Technician verification requires exact ADMIN-TECH code and owner UID", async () => {
+test("Technician verification requires exact SoporteGL code and owner UID", async () => {
   const techDb = testEnv.authenticatedContext(TECH_UID).firestore();
   const now = new Date(Date.now() - 1000);
 
@@ -72,7 +72,7 @@ test("Technician verification requires exact ADMIN-TECH code and owner UID", asy
     techDb.collection("technicians").doc(OTHER_UID).set({
       userId: TECH_UID,
       displayName: "Carlos",
-      verifiedCode: "ADMIN-TECH",
+      verifiedCode: "SoporteGL",
       createdAt: now,
     })
   );
@@ -82,7 +82,7 @@ test("Technician verification requires exact ADMIN-TECH code and owner UID", asy
     techDb.collection("technicians").doc(TECH_UID).set({
       userId: TECH_UID,
       displayName: "Carlos Técnico",
-      verifiedCode: "ADMIN-TECH",
+      verifiedCode: "SoporteGL",
       createdAt: now,
     })
   );
@@ -99,7 +99,7 @@ test("Technician creates order, client claims order, and status updates are tech
     techDb.collection("technicians").doc(TECH_UID).set({
       userId: TECH_UID,
       displayName: "Carlos Técnico",
-      verifiedCode: "ADMIN-TECH",
+      verifiedCode: "SoporteGL",
       createdAt: created,
     })
   );
@@ -168,11 +168,21 @@ test("Technician creates order, client claims order, and status updates are tech
     })
   );
 
-  // Technician CAN change serviceStatus
+  // Technician CAN change serviceStatus, finalPrice, and service notes
   await assertSucceeds(
     techDb.collection("orders").doc("ORD-101").update({
       serviceStatus: "EN_REPARACION",
+      finalPrice: 950.0,
+      issueDescription: "Mantenimiento preventivo y cambio de pasta térmica",
       updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Client CANNOT change finalPrice
+  await assertFails(
+    clientDb.collection("orders").doc("ORD-101").update({
+      finalPrice: 10.0,
+      updatedAt: new Date(Date.now() - 500),
     })
   );
 });
@@ -188,7 +198,7 @@ test("Real-time chat messages: text, quotes, images, and quote approval parity",
     await db.collection("technicians").doc(TECH_UID).set({
       userId: TECH_UID,
       displayName: "Carlos Técnico",
-      verifiedCode: "ADMIN-TECH",
+      verifiedCode: "SoporteGL",
       createdAt: created,
     });
     await db.collection("orders").doc("ORD-101").set({
@@ -276,4 +286,56 @@ test("Real-time chat messages: text, quotes, images, and quote approval parity",
       createdAt: new Date(Date.now() - 1000),
     })
   );
+});
+
+test("Service catalog: authenticated users can read, only technicians can create/update/delete", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const techDb = testEnv.authenticatedContext(TECH_UID).firestore();
+  const clientDb = testEnv.authenticatedContext(CLIENT_UID).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("technicians").doc(TECH_UID).set({
+      userId: TECH_UID,
+      displayName: "Carlos Técnico",
+      verifiedCode: "SoporteGL",
+      createdAt: now,
+    });
+  });
+
+  // Unauthenticated read fails
+  await assertFails(unauthDb.collection("services").get());
+
+  // Client cannot create service catalog item
+  await assertFails(
+    clientDb.collection("services").doc("svc_mantenimiento").set({
+      title: "Mantenimiento Preventivo",
+      description: "Limpieza interna completa",
+      priceMxn: 550.0,
+      priceLabel: "$550 MXN",
+      category: "Mantenimiento",
+      estimatedTime: "1 - 2 hrs",
+      active: true,
+      sortOrder: 0,
+      updatedAt: now,
+    })
+  );
+
+  // Technician creates and updates service catalog item
+  await assertSucceeds(
+    techDb.collection("services").doc("svc_mantenimiento").set({
+      title: "Mantenimiento Preventivo",
+      description: "Limpieza interna completa",
+      priceMxn: 550.0,
+      priceLabel: "$550 MXN",
+      category: "Mantenimiento",
+      estimatedTime: "1 - 2 hrs",
+      active: true,
+      sortOrder: 0,
+      updatedAt: now,
+    })
+  );
+
+  // Signed-in client can read catalog
+  await assertSucceeds(clientDb.collection("services").get());
 });
