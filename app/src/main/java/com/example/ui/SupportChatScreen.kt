@@ -299,9 +299,11 @@ fun SupportChatScreen(
         }
     }
 
-    LaunchedEffect(messages.size, selectedTab) {
+    LaunchedEffect(messages.size, selectedTab, isTechSession, order != null) {
         if (selectedTab == 0 && messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.lastIndex)
+            val hasPinnedHeader = isTechSession && order != null
+            val targetIndex = if (hasPinnedHeader) messages.size else messages.lastIndex
+            listState.animateScrollToItem(targetIndex)
         }
     }
 
@@ -666,46 +668,51 @@ fun SupportChatScreen(
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .widthIn(max = 720.dp)
-                    .fillMaxWidth()
-            ) {
-                when (messagesState) {
-                    is UiState.Loading -> {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = CyberCyan)
+            when (messagesState) {
+                is UiState.Loading -> {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .widthIn(max = 720.dp)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = CyberCyan)
+                    }
+                }
+
+                is UiState.Error -> {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .widthIn(max = 720.dp)
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(
+                                text = messagesState.message,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(16.dp)
+                            )
                         }
                     }
+                }
 
-                    is UiState.Error -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(20.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Text(
-                                    text = messagesState.message,
-                                    color = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.padding(16.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    is UiState.Success -> {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
+                is UiState.Success -> {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .widthIn(max = 720.dp)
+                            .fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                             if (isTechSession && order != null) {
                                 item(key = "order_summary_pin") {
                                     OrderPinnedSummaryCard(
@@ -812,7 +819,6 @@ fun SupportChatScreen(
                         }
                     }
                 }
-            }
             }
         }
     }

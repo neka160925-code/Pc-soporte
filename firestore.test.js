@@ -241,11 +241,9 @@ test("Real-time chat messages: text, quotes, images, and quote approval parity",
     })
   );
 
-  // Client reads messages via scoped query and approves the quote
+  // Client reads all messages in the order subcollection without where/orderBy filters and approves the quote
   await assertSucceeds(
-    clientDb.collection("orders").doc("ORD-101").collection("messages")
-      .where("clientUid", "==", CLIENT_UID)
-      .get()
+    clientDb.collection("orders").doc("ORD-101").collection("messages").get()
   );
   await assertSucceeds(
     clientDb.collection("orders").doc("ORD-101").collection("messages").doc("msg_1").update({

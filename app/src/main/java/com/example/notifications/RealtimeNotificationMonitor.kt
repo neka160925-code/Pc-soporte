@@ -224,7 +224,6 @@ object RealtimeNotificationMonitor {
         }
 
         val messagesQuery = orderRef.collection("messages")
-            .whereEqualTo("clientUid", uid)
         var isFirstMessagesSnapshot = true
         val seenMessageIds = mutableSetOf<String>()
 

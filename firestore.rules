@@ -43,6 +43,17 @@ service cloud.firestore {
       );
     }
 
+    function canAccessOrderMessages(orderId) {
+      return isSignedIn() &&
+             isValidId(orderId) &&
+             exists(/databases/$(database)/documents/orders/$(orderId)) && (
+               isTechnician() ||
+               get(/databases/$(database)/documents/orders/$(orderId)).data.technicianId == request.auth.uid ||
+               ('clientUid' in get(/databases/$(database)/documents/orders/$(orderId)).data &&
+                get(/databases/$(database)/documents/orders/$(orderId)).data.clientUid == request.auth.uid)
+             );
+    }
+
     // --- Validation Helpers ---
     function isValidTechnician(data) {
       return data.userId is string && data.userId == request.auth.uid &&
@@ -261,17 +272,9 @@ service cloud.firestore {
 
       // --- Subcollection: /orders/{orderId}/messages/{messageId} ---
       match /messages/{messageId} {
-        allow get: if isSignedIn() && isValidId(orderId) && isValidId(messageId) && (
-          isShopAdminEmail() ||
-          existing().technicianId == request.auth.uid ||
-          ('clientUid' in existing() && existing().clientUid == request.auth.uid)
-        );
+        allow get: if canAccessOrderMessages(orderId) && isValidId(messageId);
 
-        allow list: if isSignedIn() && (
-          isShopAdminEmail() ||
-          resource.data.technicianId == request.auth.uid ||
-          ('clientUid' in resource.data && resource.data.clientUid == request.auth.uid)
-        );
+        allow list: if canAccessOrderMessages(orderId);
 
         allow create: if isSignedIn() &&
                          isValidId(orderId) &&

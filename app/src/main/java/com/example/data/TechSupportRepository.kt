@@ -10,12 +10,15 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.snapshots
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -136,40 +139,62 @@ class TechSupportRepository(
         currentUserId: String,
         currentUserEmail: String?,
         isTechRole: Boolean
-    ): Flow<List<ChatMessage>> = flow {
+    ): Flow<List<ChatMessage>> = callbackFlow {
         require(currentUserId.isNotBlank()) { "Usuario no autenticado." }
         val normalized = orderId.trim().uppercase()
-        val collectionRef = db.collection("orders").document(normalized).collection("messages")
-        val query = when {
-            isShopAdminEmail(currentUserEmail) -> collectionRef
-            isTechRole -> collectionRef.whereEqualTo("technicianId", currentUserId)
-            else -> collectionRef.whereEqualTo("clientUid", currentUserId)
-        }
+        val collectionRef = db.collection("orders")
+            .document(normalized)
+            .collection("messages")
 
-        emitAll(
-            query.snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
+        val registration = collectionRef.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (error != null) {
+                if (auth.currentUser?.uid == currentUserId) {
+                    handleFirestoreError(
+                        error,
+                        OperationType.LIST,
+                        "orders/$normalized/messages"
+                    )
+                }
+                close(error)
+                return@addSnapshotListener
+            }
+
+            if (snapshot == null) return@addSnapshotListener
+
+            val pendingFallbackTime = System.currentTimeMillis()
+            val messages = snapshot.documents.mapNotNull { doc ->
+                try {
+                    doc.toObject(
                         ChatMessage::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedBy { it.createdAt ?: Timestamp(0, 0) }
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == currentUserId) {
-                        handleFirestoreError(
-                            exceptionToLog,
-                            OperationType.LIST,
-                            "orders/$normalized/messages"
+                    )
+                } catch (_: Exception) {
+                    ChatMessage(
+                        id = doc.id,
+                        orderId = doc.getString("orderId") ?: normalized,
+                        senderUid = doc.getString("senderUid").orEmpty(),
+                        senderRole = doc.getString("senderRole") ?: SenderRole.TECH.key,
+                        senderName = doc.getString("senderName").orEmpty(),
+                        type = doc.getString("type") ?: MessageType.TEXT.key,
+                        text = doc.getString("text").orEmpty(),
+                        technicianId = doc.getString("technicianId").orEmpty(),
+                        clientUid = doc.getString("clientUid"),
+                        createdAt = doc.getTimestamp(
+                            "createdAt",
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                         )
-                    }
-                    throw error
+                    )
                 }
-        )
+            }.sortedBy { msg ->
+                msg.createdAt?.toDate()?.time ?: pendingFallbackTime
+            }
+
+            trySend(messages)
+        }
+
+        awaitClose {
+            registration.remove()
+        }
     }
 
     suspend fun createOrder(
