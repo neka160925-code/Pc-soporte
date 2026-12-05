@@ -20,6 +20,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -77,19 +78,42 @@ class TechSupportRepository(
     ): Flow<List<ServiceOrder>> = flow {
         require(currentUserId.isNotBlank()) { "Usuario no autenticado." }
         val baseCollection = db.collection("orders")
-        val query = if (isShopAdminEmail(currentUserEmail)) {
-            baseCollection
-        } else {
-            baseCollection.whereEqualTo("technicianId", currentUserId)
-        }
 
-        emitAll(
-            query.snapshots()
+        val ordersFlow: Flow<List<ServiceOrder>> = if (isShopAdminEmail(currentUserEmail)) {
+            baseCollection.snapshots().map { snapshot ->
+                snapshot.toObjects(
+                    ServiceOrder::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+            }
+        } else {
+            val ownOrdersFlow = baseCollection
+                .whereEqualTo("technicianId", currentUserId)
+                .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(
                         ServiceOrder::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.updatedAt ?: it.createdAt ?: Timestamp(0, 0) }
+                    )
+                }
+            val inquiriesFlow = baseCollection
+                .whereEqualTo("isInquiry", true)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        ServiceOrder::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+            combine(ownOrdersFlow, inquiriesFlow) { own, inquiries ->
+                (own + inquiries).distinctBy { it.orderCode }
+            }
+        }
+
+        emitAll(
+            ordersFlow
+                .map { list ->
+                    list.sortedByDescending { it.updatedAt ?: it.createdAt ?: Timestamp(0, 0) }
                 }
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
@@ -296,6 +320,97 @@ class TechSupportRepository(
             handleFirestoreError(e, OperationType.CREATE, docPath)
             Result.failure(e)
         }
+    }
+
+    suspend fun createInquiryOrder(
+        clientName: String,
+        inquiryDetails: String
+    ): Result<ServiceOrder> {
+        var docPath = "orders"
+        return try {
+            val uid = requireUserId()
+            val cleanClient = clientName.trim().take(80)
+            val cleanInquiry = inquiryDetails.trim().take(500)
+            require(cleanClient.isNotEmpty()) { "Ingresa tu nombre." }
+            require(cleanInquiry.isNotEmpty()) { "Describe brevemente tu equipo o consulta." }
+
+            val inquiryCode = generateUniqueInquiryCode()
+            val deviceHeadline = cleanInquiry.lineSequence()
+                .firstOrNull { it.isNotBlank() }
+                ?.trim()
+                ?.take(100)
+                ?: cleanInquiry.take(100)
+
+            val docRef = db.collection("orders").document(inquiryCode)
+            docPath = docRef.path
+
+            val orderPayload = mapOf(
+                "orderCode" to inquiryCode,
+                "technicianId" to WORKSHOP_INQUIRY_TECH_ID,
+                "clientUid" to uid,
+                "clientName" to cleanClient,
+                "deviceModel" to deviceHeadline,
+                "issueDescription" to cleanInquiry,
+                "isInquiry" to true,
+                "serviceStatus" to ServiceStatus.EN_DIAGNOSTICO.key,
+                "lastMessage" to cleanInquiry.take(300),
+                "lastMessageSenderRole" to SenderRole.CLIENT.key,
+                "unreadByTech" to 1L,
+                "unreadByClient" to 0L,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(orderPayload).await()
+
+            val msgRef = docRef.collection("messages").document()
+            val msgPayload = mapOf(
+                "orderId" to inquiryCode,
+                "senderUid" to uid,
+                "senderRole" to SenderRole.CLIENT.key,
+                "senderName" to cleanClient,
+                "type" to MessageType.TEXT.key,
+                "text" to "Hola, consulta / cotización: $cleanInquiry".take(1000),
+                "technicianId" to WORKSHOP_INQUIRY_TECH_ID,
+                "clientUid" to uid,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            msgRef.set(msgPayload).await()
+
+            Result.success(
+                ServiceOrder(
+                    id = inquiryCode,
+                    orderCode = inquiryCode,
+                    technicianId = WORKSHOP_INQUIRY_TECH_ID,
+                    clientUid = uid,
+                    clientName = cleanClient,
+                    deviceModel = deviceHeadline,
+                    issueDescription = cleanInquiry,
+                    isInquiry = true,
+                    serviceStatus = ServiceStatus.EN_DIAGNOSTICO.key,
+                    lastMessage = cleanInquiry.take(300),
+                    lastMessageSenderRole = SenderRole.CLIENT.key,
+                    unreadByTech = 1L,
+                    unreadByClient = 0L
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun generateUniqueInquiryCode(): String {
+        val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        repeat(10) {
+            val suffix = (1..4).map { chars[Random.nextInt(chars.length)] }.joinToString("")
+            val code = "CONS-$suffix"
+            if (!db.collection("orders").document(code).get().await().exists()) {
+                return code
+            }
+        }
+        return "CONS-${System.currentTimeMillis().toString().takeLast(6)}"
     }
 
     suspend fun updateOrderDetails(

@@ -113,6 +113,7 @@ import com.example.data.ServiceOrder
 import com.example.data.ServiceStatus
 import com.example.data.UiState
 import com.example.ui.theme.CyberAmber
+import com.example.ui.theme.CyberAmberContainer
 import com.example.ui.theme.CyberBackground
 import com.example.ui.theme.CyberBorder
 import com.example.ui.theme.CyberBorderGlow
@@ -1077,6 +1078,21 @@ private fun ClientReadOnlyStatusStrip(
                         status = order.statusEnum,
                         modifier = Modifier.testTag("client_readonly_status_badge")
                     )
+                    if (order.isInquiry) {
+                        Surface(
+                            color = CyberAmberContainer,
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, CyberAmber.copy(alpha = 0.65f)),
+                            modifier = Modifier.testTag("client_inquiry_badge")
+                        ) {
+                            Text(
+                                text = "CONSULTA",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = CyberAmber,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                     if (order.finalPrice != null) {
                         Text(
                             text = formatMxnPrice(order.finalPrice),
@@ -1101,7 +1117,7 @@ private fun ClientReadOnlyStatusStrip(
                 }
             }
 
-            if (!order.hasClientSignature) {
+            if (!order.isInquiry && !order.hasClientSignature) {
                 Button(
                     onClick = onOpenSignatureModal,
                     colors = ButtonDefaults.buttonColors(

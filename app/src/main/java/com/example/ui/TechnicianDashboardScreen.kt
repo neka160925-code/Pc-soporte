@@ -322,9 +322,14 @@ fun TechnicianDashboardScreen(
 
                     is UiState.Success -> {
                         val allOrders = ordersState.data
-                        val filteredOrders = remember(allOrders, selectedFilter) {
-                            if (selectedFilter == null) allOrders
-                            else allOrders.filter { it.statusEnum == selectedFilter }
+                        var showInquiriesOnly by remember { mutableStateOf(false) }
+                        val inquiryCount = remember(allOrders) { allOrders.count { it.isInquiry } }
+                        val filteredOrders = remember(allOrders, selectedFilter, showInquiriesOnly) {
+                            allOrders.filter { order ->
+                                val matchesInquiry = !showInquiriesOnly || order.isInquiry
+                                val matchesStatus = selectedFilter == null || order.statusEnum == selectedFilter
+                                matchesInquiry && matchesStatus
+                            }
                         }
                         val totalUnread = allOrders.sumOf { it.unreadByTech }
                         val readyCount = allOrders.count { it.statusEnum == ServiceStatus.LISTO_PARA_ENTREGA }
@@ -432,14 +437,27 @@ fun TechnicianDashboardScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             FilterChip(
-                                selected = selectedFilter == null,
-                                onClick = { onSelectFilter(null) },
+                                selected = selectedFilter == null && !showInquiriesOnly,
+                                onClick = {
+                                    showInquiriesOnly = false
+                                    onSelectFilter(null)
+                                },
                                 label = { Text("Todas (${allOrders.size})") },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = CyberCyanContainer,
                                     selectedLabelColor = CyberCyan
                                 ),
                                 modifier = Modifier.testTag("filter_all")
+                            )
+                            FilterChip(
+                                selected = showInquiriesOnly,
+                                onClick = { showInquiriesOnly = !showInquiriesOnly },
+                                label = { Text("Consultas ($inquiryCount)") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = CyberAmberContainer,
+                                    selectedLabelColor = CyberAmber
+                                ),
+                                modifier = Modifier.testTag("filter_inquiries")
                             )
                             ServiceStatus.entries.forEach { status ->
                                 val style = status.visualStyle()
@@ -699,7 +717,11 @@ private fun OrderSummaryCard(
         colors = CardDefaults.cardColors(containerColor = CyberSurface),
         border = BorderStroke(
             width = 1.dp,
-            color = if (order.unreadByTech > 0) CyberNeonGreen.copy(alpha = 0.65f) else CyberBorder
+            color = when {
+                order.unreadByTech > 0 -> CyberNeonGreen.copy(alpha = 0.65f)
+                order.isInquiry -> CyberAmber.copy(alpha = 0.65f)
+                else -> CyberBorder
+            }
         ),
         shape = RoundedCornerShape(18.dp),
         modifier = Modifier
@@ -717,19 +739,36 @@ private fun OrderSummaryCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
+                    val codeAccent = if (order.isInquiry) CyberAmber else CyberCyan
                     Surface(
                         color = CyberSurfaceElevated,
                         shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.4f))
+                        border = BorderStroke(1.dp, codeAccent.copy(alpha = 0.5f))
                     ) {
                         Text(
                             text = order.orderCode,
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = CyberCyan,
+                            color = codeAccent,
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                         )
                     }
-                    ServiceStatusBadge(status = order.statusEnum)
+                    if (order.isInquiry) {
+                        Surface(
+                            color = CyberAmberContainer,
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, CyberAmber.copy(alpha = 0.75f)),
+                            modifier = Modifier.testTag("inquiry_badge_${order.orderCode}")
+                        ) {
+                            Text(
+                                text = "CONSULTA",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = CyberAmber,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    } else {
+                        ServiceStatusBadge(status = order.statusEnum)
+                    }
                 }
 
                 if (order.finalPrice != null) {
@@ -790,45 +829,60 @@ private fun OrderSummaryCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+            if (order.isInquiry && checkedCount == 0 && !hasSignature) {
+                Surface(
+                    color = CyberAmberContainer.copy(alpha = 0.6f),
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, CyberAmber.copy(alpha = 0.4f))
                 ) {
-                    Surface(
-                        color = CyberSurfaceElevated,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, CyberBorder)
+                    Text(
+                        text = "Consulta / Cotización previa · ${order.statusEnum.label}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CyberAmber,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = "Checklist: $checkedCount/4",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                    if (!hasSignature) {
                         Surface(
-                            color = CyberAmberContainer,
+                            color = CyberSurfaceElevated,
                             shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, CyberAmber.copy(alpha = 0.45f))
+                            border = BorderStroke(1.dp, CyberBorder)
                         ) {
                             Text(
-                                text = "⏳ Pendiente de firma",
+                                text = "Checklist: $checkedCount/4",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = CyberAmber,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
+                        if (!hasSignature) {
+                            Surface(
+                                color = CyberAmberContainer,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, CyberAmber.copy(alpha = 0.45f))
+                            ) {
+                                Text(
+                                    text = "⏳ Pendiente de firma",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CyberAmber,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
                     }
-                }
 
-                if (hasSignature) {
-                    SignedOrderStampBanner(
-                        order = order,
-                        showSignatureImage = true,
-                        compact = true
-                    )
+                    if (hasSignature) {
+                        SignedOrderStampBanner(
+                            order = order,
+                            showSignatureImage = true,
+                            compact = true
+                        )
+                    }
                 }
             }
 

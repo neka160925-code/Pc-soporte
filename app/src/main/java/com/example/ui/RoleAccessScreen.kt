@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -26,7 +27,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -34,6 +39,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -55,7 +61,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.ui.theme.CyberBackground
 import com.example.ui.theme.CyberBorder
@@ -71,9 +79,11 @@ fun RoleAccessScreen(
     errorMessage: String?,
     onClearError: () -> Unit,
     onSubmitCode: (String) -> Unit,
+    onStartInquiry: (clientName: String, inquiryDetails: String) -> Unit,
     onSignOutClick: () -> Unit
 ) {
     var codeInput by remember { mutableStateOf("") }
+    var showInquiryDialog by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -286,9 +296,171 @@ fun RoleAccessScreen(
                             )
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    OutlinedButton(
+                        onClick = { showInquiryDialog = true },
+                        enabled = !isVerifying,
+                        border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.75f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = CyberSurfaceElevated,
+                            contentColor = CyberCyan
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .testTag("access_inquiry_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ChatBubbleOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "💬 Consulta / Cotización (Sin Orden)",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
-
         }
     }
+
+    if (showInquiryDialog) {
+        ProspectInquiryDialog(
+            defaultClientName = userDisplayName.takeIf { it.isNotBlank() && it != "Usuario" }.orEmpty(),
+            isSubmitting = isVerifying,
+            onDismiss = { showInquiryDialog = false },
+            onConfirm = { clientName, inquiryDetails ->
+                showInquiryDialog = false
+                onStartInquiry(clientName, inquiryDetails)
+            }
+        )
+    }
+}
+
+@Composable
+private fun ProspectInquiryDialog(
+    defaultClientName: String,
+    isSubmitting: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (clientName: String, inquiryDetails: String) -> Unit
+) {
+    var clientName by remember { mutableStateOf(defaultClientName) }
+    var inquiryDetails by remember { mutableStateOf("") }
+    val canSubmit = !isSubmitting && clientName.isNotBlank() && inquiryDetails.isNotBlank()
+
+    AlertDialog(
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        containerColor = CyberSurface,
+        modifier = Modifier
+            .fillMaxWidth(0.92f)
+            .widthIn(max = 480.dp),
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Filled.ChatBubbleOutline,
+                    contentDescription = null,
+                    tint = CyberCyan,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Consulta / Cotización",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Chatea en vivo con el taller sin necesitar código de orden previo.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                OutlinedTextField(
+                    value = clientName,
+                    onValueChange = { clientName = it.take(80) },
+                    label = { Text("Nombre del cliente") },
+                    placeholder = { Text("Ej. Sofía Hernández") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.Person,
+                            contentDescription = null,
+                            tint = CyberCyan
+                        )
+                    },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CyberCyan,
+                        unfocusedBorderColor = CyberBorder,
+                        focusedContainerColor = CyberSurfaceElevated,
+                        unfocusedContainerColor = CyberSurfaceElevated
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("inquiry_name_input")
+                )
+
+                OutlinedTextField(
+                    value = inquiryDetails,
+                    onValueChange = { inquiryDetails = it.take(500) },
+                    label = { Text("Equipo o consulta") },
+                    placeholder = { Text("Ej. Laptop Asus lenta, quiero cotización de SSD y limpieza") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.Computer,
+                            contentDescription = null,
+                            tint = CyberNeonGreen
+                        )
+                    },
+                    minLines = 2,
+                    maxLines = 4,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CyberCyan,
+                        unfocusedBorderColor = CyberBorder,
+                        focusedContainerColor = CyberSurfaceElevated,
+                        unfocusedContainerColor = CyberSurfaceElevated
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("inquiry_details_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(clientName, inquiryDetails) },
+                enabled = canSubmit,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = CyberNeonGreen,
+                    contentColor = CyberBackground,
+                    disabledContainerColor = CyberBorder,
+                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.testTag("inquiry_confirm_button")
+            ) {
+                Text("Iniciar Chat", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isSubmitting
+            ) {
+                Text("Cancelar", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    )
 }

@@ -538,4 +538,96 @@ test("Remote client signature: claimed client can sign unsigned order once, cann
   );
 });
 
+test("Prospect inquiry chat: client creates CONS-XXXX with isInquiry=true, technician reads/replies, outsider denied", async () => {
+  const techDb = testEnv.authenticatedContext(TECH_UID).firestore();
+  const clientDb = testEnv.authenticatedContext(CLIENT_UID).firestore();
+  const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("technicians").doc(TECH_UID).set({
+      userId: TECH_UID,
+      displayName: "Carlos Técnico",
+      verifiedCode: "SoporteGL",
+      createdAt: now,
+    });
+  });
+
+  // Client cannot create a normal ORD-XXXX order
+  await assertFails(
+    clientDb.collection("orders").doc("ORD-8888").set({
+      orderCode: "ORD-8888",
+      technicianId: "WORKSHOP",
+      clientUid: CLIENT_UID,
+      clientName: "Luis Prospecto",
+      deviceModel: "HP Envy",
+      issueDescription: "Cotizar mantenimiento",
+      isInquiry: true,
+      serviceStatus: "EN_DIAGNOSTICO",
+      lastMessage: "Cotizar mantenimiento",
+      lastMessageSenderRole: "CLIENT",
+      unreadByTech: 1,
+      unreadByClient: 0,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Client creates valid CONS-XXXX inquiry
+  await assertSucceeds(
+    clientDb.collection("orders").doc("CONS-A1B2").set({
+      orderCode: "CONS-A1B2",
+      technicianId: "WORKSHOP",
+      clientUid: CLIENT_UID,
+      clientName: "Luis Prospecto",
+      deviceModel: "HP Envy no enciende",
+      issueDescription: "HP Envy no enciende, quiero cotización",
+      isInquiry: true,
+      serviceStatus: "EN_DIAGNOSTICO",
+      lastMessage: "HP Envy no enciende, quiero cotización",
+      lastMessageSenderRole: "CLIENT",
+      unreadByTech: 1,
+      unreadByClient: 0,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Client writes initial message on CONS-A1B2
+  await assertSucceeds(
+    clientDb.collection("orders").doc("CONS-A1B2").collection("messages").doc("msg_init").set({
+      orderId: "CONS-A1B2",
+      senderUid: CLIENT_UID,
+      senderRole: "CLIENT",
+      senderName: "Luis Prospecto",
+      type: "TEXT",
+      text: "Hola, consulta / cotización: HP Envy no enciende",
+      technicianId: "WORKSHOP",
+      clientUid: CLIENT_UID,
+      createdAt: now,
+    })
+  );
+
+  // Technician queries inquiry orders and reads/replies to CONS-A1B2
+  await assertSucceeds(techDb.collection("orders").where("isInquiry", "==", true).get());
+  await assertSucceeds(
+    techDb.collection("orders").doc("CONS-A1B2").collection("messages").doc("msg_tech").set({
+      orderId: "CONS-A1B2",
+      senderUid: TECH_UID,
+      senderRole: "TECH",
+      senderName: "Carlos Técnico",
+      type: "TEXT",
+      text: "Con gusto revisamos tu HP Envy, el diagnóstico cuesta $250 MXN.",
+      technicianId: "WORKSHOP",
+      clientUid: CLIENT_UID,
+      createdAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Third party cannot read CONS-A1B2 or its messages
+  await assertFails(otherDb.collection("orders").doc("CONS-A1B2").get());
+  await assertFails(otherDb.collection("orders").doc("CONS-A1B2").collection("messages").get());
+});
+
+
 

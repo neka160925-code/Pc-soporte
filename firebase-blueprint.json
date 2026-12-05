@@ -87,6 +87,10 @@
           "format": "date-time",
           "description": "Server timestamp when the client digital signature was confirmed."
         },
+        "isInquiry": {
+          "type": "boolean",
+          "description": "True when the thread originated as a pre-order prospect consultation (CONS-XXXX)."
+        },
         "serviceStatus": {
           "type": "string",
           "enum": ["EN_DIAGNOSTICO", "EN_REPARACION", "ESPERANDO_REFACCION", "LISTO_PARA_ENTREGA"],

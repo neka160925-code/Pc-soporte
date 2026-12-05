@@ -277,6 +277,29 @@ class TechSupportViewModel(
         }
     }
 
+    fun startInquiryChat(clientName: String, inquiryDetails: String) {
+        viewModelScope.launch {
+            _isVerifyingAccess.value = true
+            _accessError.value = null
+            val result = repository.createInquiryOrder(
+                clientName = clientName,
+                inquiryDetails = inquiryDetails
+            )
+            _isVerifyingAccess.value = false
+            result.fold(
+                onSuccess = { inquiryOrder ->
+                    accessPreferences.saveAccessCode(inquiryOrder.orderCode)
+                    isTechModeEnabled.value = false
+                    activeChatTarget.value = ChatTarget(inquiryOrder.orderCode, isTechSession = false)
+                    _route.value = PortalRoute.SupportChat(inquiryOrder.orderCode, isTechSession = false)
+                },
+                onFailure = { error ->
+                    _accessError.value = error.localizedMessage ?: "No se pudo iniciar el chat de consulta."
+                }
+            )
+        }
+    }
+
     private suspend fun authenticateCode(rawCode: String, persistOnSuccess: Boolean) {
         _isVerifyingAccess.value = true
         _accessError.value = null

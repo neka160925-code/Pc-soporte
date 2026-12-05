@@ -4,10 +4,12 @@ import androidx.annotation.Keep
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
 
 const val TECH_MASTER_CODE = "SoporteGL"
 const val SHOP_ADMIN_EMAIL = "gh.toluca@integritymexico.com"
+const val WORKSHOP_INQUIRY_TECH_ID = "WORKSHOP"
 
 enum class ServiceStatus(
     val key: String,
@@ -95,6 +97,8 @@ data class ServiceOrder(
     val lastMessageSenderRole: String = SenderRole.TECH.key,
     val unreadByTech: Long = 0L,
     val unreadByClient: Long = 0L,
+    @get:PropertyName("isInquiry")
+    val isInquiry: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {

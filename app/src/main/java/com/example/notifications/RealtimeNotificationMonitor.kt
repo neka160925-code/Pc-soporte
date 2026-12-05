@@ -29,6 +29,7 @@ object RealtimeNotificationMonitor {
     private var monitorJob: Job? = null
 
     private var techOrdersRegistration: ListenerRegistration? = null
+    private var techInquiriesRegistration: ListenerRegistration? = null
     private var clientOrderRegistration: ListenerRegistration? = null
     private var clientMessagesRegistration: ListenerRegistration? = null
 
@@ -101,25 +102,29 @@ object RealtimeNotificationMonitor {
             db.collection("orders").whereEqualTo("technicianId", uid)
         }
 
-        var isFirstSnapshot = true
         val baselineByOrder = mutableMapOf<String, Pair<Long, String>>()
 
-        techOrdersRegistration = query.addSnapshotListener { snapshot, error ->
+        fun handleTechOrdersSnapshot(
+            snapshot: com.google.firebase.firestore.QuerySnapshot?,
+            error: com.google.firebase.firestore.FirebaseFirestoreException?,
+            isInitialFlag: () -> Boolean,
+            clearInitialFlag: () -> Unit
+        ) {
             if (error != null) {
                 Log.w(TAG, "Technician notification listener error", error)
-                return@addSnapshotListener
+                return
             }
-            if (snapshot == null) return@addSnapshotListener
+            if (snapshot == null) return
 
-            if (isFirstSnapshot) {
-                isFirstSnapshot = false
+            if (isInitialFlag()) {
+                clearInitialFlag()
                 for (doc in snapshot.documents) {
                     val code = doc.getString("orderCode") ?: doc.id
                     val unread = doc.getLong("unreadByTech") ?: 0L
                     val lastMsg = doc.getString("lastMessage").orEmpty()
                     baselineByOrder[code] = unread to lastMsg
                 }
-                return@addSnapshotListener
+                return
             }
 
             for (change in snapshot.documentChanges) {
@@ -156,6 +161,30 @@ object RealtimeNotificationMonitor {
                     }
                 }
             }
+        }
+
+        var isFirstPrimarySnapshot = true
+        techOrdersRegistration = query.addSnapshotListener { snapshot, error ->
+            handleTechOrdersSnapshot(
+                snapshot = snapshot,
+                error = error,
+                isInitialFlag = { isFirstPrimarySnapshot },
+                clearInitialFlag = { isFirstPrimarySnapshot = false }
+            )
+        }
+
+        if (!isShopAdmin) {
+            var isFirstInquirySnapshot = true
+            techInquiriesRegistration = db.collection("orders")
+                .whereEqualTo("isInquiry", true)
+                .addSnapshotListener { snapshot, error ->
+                    handleTechOrdersSnapshot(
+                        snapshot = snapshot,
+                        error = error,
+                        isInitialFlag = { isFirstInquirySnapshot },
+                        clearInitialFlag = { isFirstInquirySnapshot = false }
+                    )
+                }
         }
     }
 
@@ -288,6 +317,8 @@ object RealtimeNotificationMonitor {
     private fun detachAllListeners() {
         techOrdersRegistration?.remove()
         techOrdersRegistration = null
+        techInquiriesRegistration?.remove()
+        techInquiriesRegistration = null
         clientOrderRegistration?.remove()
         clientOrderRegistration = null
         clientMessagesRegistration?.remove()

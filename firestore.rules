@@ -90,6 +90,7 @@ service cloud.firestore {
              (!('physicalNotes' in data) || data.physicalNotes == null || (data.physicalNotes is string && data.physicalNotes.size() <= 300)) &&
              (!('clientSignatureData' in data) || data.clientSignatureData == null || (data.clientSignatureData is string && data.clientSignatureData.size() <= 150000)) &&
              (!('signedAt' in data) || data.signedAt == null || (data.signedAt is timestamp && data.signedAt <= request.time)) &&
+             (!('isInquiry' in data) || data.isInquiry is bool) &&
              isValidServiceStatus(data.serviceStatus) &&
              data.lastMessage is string &&
              data.lastMessage.size() <= 300 &&
@@ -197,10 +198,11 @@ service cloud.firestore {
 
       allow list: if isSignedIn() && (
         isShopAdminEmail() ||
-        resource.data.technicianId == request.auth.uid
+        resource.data.technicianId == request.auth.uid ||
+        (isTechnician() && resource.data.isInquiry == true)
       );
 
-      allow create: if isSignedIn() &&
+      allow create: if (isSignedIn() &&
                        isValidId(orderId) &&
                        isValidOrder(incoming()) &&
                        incoming().orderCode == orderId &&
@@ -214,11 +216,36 @@ service cloud.firestore {
                          'orderCode', 'technicianId', 'clientUid', 'clientName',
                          'deviceModel', 'issueDescription', 'finalPrice',
                          'hasCharger', 'powersOn', 'screenIntact', 'casingComplete',
-                         'physicalNotes', 'clientSignatureData', 'signedAt', 'serviceStatus',
+                         'physicalNotes', 'clientSignatureData', 'signedAt', 'isInquiry', 'serviceStatus',
                          'lastMessage', 'lastMessageSenderRole',
                          'unreadByTech', 'unreadByClient', 'createdAt', 'updatedAt'
                        ]) &&
-                       isTechnician();
+                       isTechnician()) ||
+                      (isSignedIn() &&
+                       isValidId(orderId) &&
+                       orderId.matches('^CONS-[A-Z0-9]{4,8}$') &&
+                       isValidOrder(incoming()) &&
+                       incoming().orderCode == orderId &&
+                       incoming().isInquiry == true &&
+                       incoming().technicianId == 'WORKSHOP' &&
+                       incoming().clientUid == request.auth.uid &&
+                       !('finalPrice' in incoming()) &&
+                       !('clientSignatureData' in incoming()) &&
+                       !('signedAt' in incoming()) &&
+                       incoming().serviceStatus == 'EN_DIAGNOSTICO' &&
+                       incoming().lastMessageSenderRole == 'CLIENT' &&
+                       incoming().unreadByTech == 1 &&
+                       incoming().unreadByClient == 0 &&
+                       incoming().keys().hasAll([
+                         'orderCode', 'technicianId', 'clientUid', 'clientName', 'deviceModel',
+                         'issueDescription', 'isInquiry', 'serviceStatus', 'lastMessage',
+                         'lastMessageSenderRole', 'unreadByTech', 'unreadByClient', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'orderCode', 'technicianId', 'clientUid', 'clientName', 'deviceModel',
+                         'issueDescription', 'isInquiry', 'serviceStatus', 'lastMessage',
+                         'lastMessageSenderRole', 'unreadByTech', 'unreadByClient', 'createdAt', 'updatedAt'
+                       ]));
 
       allow update: if isSignedIn() &&
                        isValidId(orderId) &&
@@ -230,7 +257,7 @@ service cloud.firestore {
                          'orderCode', 'technicianId', 'clientUid', 'clientName',
                          'deviceModel', 'issueDescription', 'finalPrice',
                          'hasCharger', 'powersOn', 'screenIntact', 'casingComplete',
-                         'physicalNotes', 'clientSignatureData', 'signedAt', 'serviceStatus',
+                         'physicalNotes', 'clientSignatureData', 'signedAt', 'isInquiry', 'serviceStatus',
                          'lastMessage', 'lastMessageSenderRole',
                          'unreadByTech', 'unreadByClient', 'createdAt', 'updatedAt'
                        ]) && (

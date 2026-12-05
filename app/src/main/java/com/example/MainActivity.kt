@@ -297,6 +297,7 @@ private fun AuthenticatedPortal(
                         errorMessage = accessError,
                         onClearError = viewModel::clearAccessError,
                         onSubmitCode = viewModel::submitAccessCode,
+                        onStartInquiry = viewModel::startInquiryChat,
                         onSignOutClick = performSignOut
                     )
                 }
