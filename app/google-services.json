@@ -104,6 +104,14 @@
           }
         },
         {
+          "client_id": "555145675539-ie5bgdapog440cj5voukg9a91ipo36md.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.techsoporte.qxmpvk",
+            "certificate_hash": "98b9940976118ab472ee5d41da2ea715cad32c31"
+          }
+        },
+        {
           "client_id": "555145675539-rilqegjngsaj8ftq640bi7kea769qm7g.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
