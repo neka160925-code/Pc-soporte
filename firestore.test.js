@@ -121,7 +121,7 @@ test("Technician creates order, client claims order, and status updates are tech
     })
   );
 
-  // Technician creates valid order (NO @DocumentId `id` field)
+  // Technician creates valid order with reception checklist & signature (NO @DocumentId `id` field)
   await assertSucceeds(
     techDb.collection("orders").doc("ORD-101").set({
       orderCode: "ORD-101",
@@ -129,6 +129,12 @@ test("Technician creates order, client claims order, and status updates are tech
       clientName: "Ana García",
       deviceModel: "MacBook Air M2",
       issueDescription: "No enciende tras descarga",
+      hasCharger: true,
+      powersOn: false,
+      screenIntact: true,
+      casingComplete: true,
+      physicalNotes: "Ligero rayón en tapa superior",
+      clientSignatureData: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
       serviceStatus: "EN_DIAGNOSTICO",
       lastMessage: "Orden registrada. En revisión.",
       lastMessageSenderRole: "TECH",

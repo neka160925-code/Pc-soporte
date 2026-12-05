@@ -62,6 +62,15 @@ enum class QuoteStatus(val key: String, val label: String) {
     }
 }
 
+data class ReceptionChecklist(
+    val hasCharger: Boolean = false,
+    val powersOn: Boolean = false,
+    val screenIntact: Boolean = false,
+    val casingComplete: Boolean = false,
+    val physicalNotes: String = "",
+    val clientSignatureData: String? = null
+)
+
 @Keep
 @IgnoreExtraProperties
 data class ServiceOrder(
@@ -73,6 +82,12 @@ data class ServiceOrder(
     val deviceModel: String = "",
     val issueDescription: String? = null,
     val finalPrice: Double? = null,
+    val hasCharger: Boolean = false,
+    val powersOn: Boolean = false,
+    val screenIntact: Boolean = false,
+    val casingComplete: Boolean = false,
+    val physicalNotes: String? = null,
+    val clientSignatureData: String? = null,
     val serviceStatus: String = ServiceStatus.EN_DIAGNOSTICO.key,
     val lastMessage: String = "",
     val lastMessageSenderRole: String = SenderRole.TECH.key,

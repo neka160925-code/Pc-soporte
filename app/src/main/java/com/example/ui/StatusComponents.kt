@@ -253,6 +253,12 @@ fun shareFullOrderSummary(
     val priceText = order.finalPrice?.let { formatMxnPrice(it) }
         ?: "Por definir / En cotización"
     val downloadUrl = buildAppDownloadUrl(context)
+    val checklistSummary = listOf(
+        "Cargador: ${if (order.hasCharger) "Sí" else "No"}",
+        "Enciende: ${if (order.powersOn) "Sí" else "No"}",
+        "Pantalla OK: ${if (order.screenIntact) "Sí" else "No"}",
+        "Carcasa completa: ${if (order.casingComplete) "Sí" else "No"}"
+    ).joinToString(" | ")
 
     val message = buildString {
         appendLine("TechSoporte Lab — Resumen de Orden de Servicio")
@@ -263,6 +269,13 @@ fun shareFullOrderSummary(
         appendLine("Servicio a realizar: $serviceDetails")
         appendLine("Estado actual: ${order.statusEnum.label}")
         appendLine("Precio Final: $priceText")
+        appendLine("Recepción física: $checklistSummary")
+        if (!order.physicalNotes.isNullOrBlank()) {
+            appendLine("Observaciones físicas: ${order.physicalNotes}")
+        }
+        if (!order.clientSignatureData.isNullOrBlank()) {
+            appendLine("Firma digital del cliente: Registrada")
+        }
         appendLine()
         appendLine("Descarga la app TechSoporte para seguir tu orden en vivo:")
         append(downloadUrl)

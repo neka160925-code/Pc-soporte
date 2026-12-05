@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.RequestQuote
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storefront
@@ -95,6 +96,7 @@ import com.example.data.ChatMessage
 import com.example.data.ImageCompression
 import com.example.data.MessageType
 import com.example.data.QuoteStatus
+import com.example.data.ReceptionChecklist
 import com.example.data.SenderRole
 import com.example.data.ServiceCatalogItem
 import com.example.data.ServiceOrder
@@ -127,7 +129,7 @@ fun SupportChatScreen(
     onBackToTechPanel: () -> Unit,
     onSwitchCode: () -> Unit,
     onUpdateStatus: (ServiceOrder, ServiceStatus) -> Unit,
-    onUpdateOrderDetails: (ServiceOrder, String, String, String, Double?, () -> Unit) -> Unit,
+    onUpdateOrderDetails: (ServiceOrder, String, String, String, Double?, ReceptionChecklist, () -> Unit) -> Unit,
     onSendText: (ServiceOrder, String) -> Unit,
     onSendQuote: (ServiceOrder, String, Double, String, () -> Unit) -> Unit,
     onSendImage: (ServiceOrder, String, String) -> Unit,
@@ -595,6 +597,9 @@ fun SupportChatScreen(
                                         onShareOrderClick = {
                                             shareFullOrderSummary(context = context, order = order)
                                         },
+                                        onShareReceiptClick = {
+                                            shareVisualOrderReceipt(context = context, order = order)
+                                        },
                                         onEditOrderClick = { showEditOrderDialog = true }
                                     )
                                 }
@@ -654,8 +659,8 @@ fun SupportChatScreen(
             isSubmitting = isBusyAction,
             existingOrder = order,
             onDismiss = { showEditOrderDialog = false },
-            onConfirm = { clientName, deviceModel, issue, _, finalPrice ->
-                onUpdateOrderDetails(order, clientName, deviceModel, issue, finalPrice) {
+            onConfirm = { clientName, deviceModel, issue, _, finalPrice, checklist ->
+                onUpdateOrderDetails(order, clientName, deviceModel, issue, finalPrice, checklist) {
                     showEditOrderDialog = false
                 }
             }
@@ -785,6 +790,7 @@ private fun OrderPinnedSummaryCard(
     order: ServiceOrder,
     isTechSession: Boolean,
     onShareOrderClick: () -> Unit,
+    onShareReceiptClick: () -> Unit,
     onEditOrderClick: () -> Unit
 ) {
     Surface(
@@ -848,6 +854,9 @@ private fun OrderPinnedSummaryCard(
             }
 
             Spacer(modifier = Modifier.height(10.dp))
+            ReceptionReceiptBlock(order = order)
+
+            Spacer(modifier = Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -857,9 +866,9 @@ private fun OrderPinnedSummaryCard(
                         onClick = onEditOrderClick,
                         border = BorderStroke(1.dp, CyberBorder),
                         shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(0.95f)
                             .testTag("chat_edit_order_button")
                     ) {
                         Icon(
@@ -868,18 +877,37 @@ private fun OrderPinnedSummaryCard(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(15.dp)
                         )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("Editar Orden", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Editar", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
                     }
+                }
+
+                OutlinedButton(
+                    onClick = onShareReceiptClick,
+                    border = BorderStroke(1.dp, CyberNeonGreen.copy(alpha = 0.65f)),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .weight(1.05f)
+                        .testTag("chat_pin_share_receipt_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ReceiptLong,
+                        contentDescription = "Recibo visual",
+                        tint = CyberNeonGreen,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Recibo", style = MaterialTheme.typography.labelMedium, color = CyberNeonGreen, maxLines = 1)
                 }
 
                 OutlinedButton(
                     onClick = onShareOrderClick,
                     border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.7f)),
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(1.05f)
                         .testTag("chat_pin_share_order_button")
                 ) {
                     Icon(
@@ -888,8 +916,8 @@ private fun OrderPinnedSummaryCard(
                         tint = CyberCyan,
                         modifier = Modifier.size(15.dp)
                     )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text("Compartir Orden", style = MaterialTheme.typography.labelMedium, color = CyberCyan)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Compartir", style = MaterialTheme.typography.labelMedium, color = CyberCyan, maxLines = 1)
                 }
             }
         }

@@ -3,13 +3,15 @@ package com.example.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -18,12 +20,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,10 +44,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.data.ReceptionChecklist
 import com.example.data.ServiceOrder
 import com.example.ui.theme.CyberBackground
 import com.example.ui.theme.CyberBorder
@@ -65,7 +74,8 @@ fun CreateOrderDialog(
         deviceModel: String,
         issueDescription: String,
         preferredCode: String,
-        finalPrice: Double?
+        finalPrice: Double?,
+        receptionChecklist: ReceptionChecklist
     ) -> Unit
 ) {
     val isEditMode = existingOrder != null
@@ -83,198 +93,280 @@ fun CreateOrderDialog(
         )
     }
 
+    var hasCharger by remember(existingOrder) { mutableStateOf(existingOrder?.hasCharger ?: false) }
+    var powersOn by remember(existingOrder) { mutableStateOf(existingOrder?.powersOn ?: false) }
+    var screenIntact by remember(existingOrder) { mutableStateOf(existingOrder?.screenIntact ?: false) }
+    var casingComplete by remember(existingOrder) { mutableStateOf(existingOrder?.casingComplete ?: false) }
+    var physicalNotes by remember(existingOrder) { mutableStateOf(existingOrder?.physicalNotes.orEmpty()) }
+
+    var signatureStrokes by remember(existingOrder) { mutableStateOf<List<List<Offset>>>(emptyList()) }
+    var signatureCanvasSize by remember(existingOrder) { mutableStateOf(IntSize.Zero) }
+    var preservedSignatureBase64 by remember(existingOrder) {
+        mutableStateOf(existingOrder?.clientSignatureData)
+    }
+
     val normalizedPrice = priceInput.trim().replace(',', '.').takeIf { it.isNotEmpty() }
     val parsedFinalPrice = normalizedPrice?.toDoubleOrNull()
     val isPriceValid = normalizedPrice == null || (parsedFinalPrice != null && parsedFinalPrice in 0.0..10_000_000.0)
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
-        containerColor = CyberSurface,
-        titleContentColor = MaterialTheme.colorScheme.onSurface,
-        textContentColor = MaterialTheme.colorScheme.onSurface,
-        title = {
-            Text(
-                text = if (isEditMode) "Editar Orden ${existingOrder?.orderCode}" else "Registrar Nueva Orden",
-                style = MaterialTheme.typography.headlineSmall
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedTextField(
-                    value = orderCode,
-                    onValueChange = {
-                        if (!isEditMode) {
-                            orderCode = it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch == '-' }.take(20)
-                        }
-                    },
-                    enabled = !isEditMode,
-                    label = { Text("Código único de orden") },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    trailingIcon = {
-                        if (!isEditMode) {
-                            IconButton(
-                                onClick = {
-                                    val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-                                    val suffix = (1..4).map { chars[Random.nextInt(chars.length)] }.joinToString("")
-                                    orderCode = "ORD-$suffix"
-                                }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Refresh,
-                                    contentDescription = "Generar nuevo código",
-                                    tint = CyberCyan
-                                )
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            color = CyberSurface,
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.dp, CyberBorder),
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 560.dp)
+                .heightIn(max = 760.dp)
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                Text(
+                    text = if (isEditMode) "Editar Orden ${existingOrder?.orderCode}" else "Registrar Nueva Orden",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                Spacer(modifier = Modifier.padding(top = 12.dp))
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedTextField(
+                        value = orderCode,
+                        onValueChange = {
+                            if (!isEditMode) {
+                                orderCode = it.uppercase().filter { ch -> ch.isLetterOrDigit() || ch == '-' }.take(20)
                             }
-                        }
-                    },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = CyberCyan,
-                        unfocusedBorderColor = CyberBorder,
-                        focusedContainerColor = CyberSurfaceElevated,
-                        unfocusedContainerColor = CyberSurfaceElevated
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("create_order_code_input")
-                )
-
-                OutlinedTextField(
-                    value = clientName,
-                    onValueChange = { clientName = it.take(80) },
-                    label = { Text("Nombre del cliente") },
-                    placeholder = { Text("Ej. Sofía Hernández") },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = CyberCyan,
-                        unfocusedBorderColor = CyberBorder,
-                        focusedContainerColor = CyberSurfaceElevated,
-                        unfocusedContainerColor = CyberSurfaceElevated
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("create_order_client_input")
-                )
-
-                OutlinedTextField(
-                    value = deviceModel,
-                    onValueChange = { deviceModel = it.take(100) },
-                    label = { Text("Modelo de equipo") },
-                    placeholder = { Text("Ej. Lenovo ThinkPad X1 / RTX 4060") },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = CyberCyan,
-                        unfocusedBorderColor = CyberBorder,
-                        focusedContainerColor = CyberSurfaceElevated,
-                        unfocusedContainerColor = CyberSurfaceElevated
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("create_order_device_input")
-                )
-
-                OutlinedTextField(
-                    value = issueDescription,
-                    onValueChange = { issueDescription = it.take(500) },
-                    label = { Text("Servicio a realizar / diagnóstico y notas") },
-                    placeholder = { Text("Ej. Limpieza interna, cambio de pasta térmica y SSD") },
-                    maxLines = 4,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = CyberCyan,
-                        unfocusedBorderColor = CyberBorder,
-                        focusedContainerColor = CyberSurfaceElevated,
-                        unfocusedContainerColor = CyberSurfaceElevated
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("create_order_issue_input")
-                )
-
-                OutlinedTextField(
-                    value = priceInput,
-                    onValueChange = { input ->
-                        val cleaned = input.replace(',', '.')
-                        if (cleaned.count { it == '.' } <= 1 && cleaned.all { it.isDigit() || it == '.' }) {
-                            priceInput = cleaned.take(10)
-                        }
-                    },
-                    label = { Text("Precio Final ($ MXN)") },
-                    placeholder = { Text("Ej. 850.00 (opcional)") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.AttachMoney,
-                            contentDescription = null,
-                            tint = CyberNeonGreen
-                        )
-                    },
-                    singleLine = true,
-                    isError = !isPriceValid,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = CyberNeonGreen,
-                        unfocusedBorderColor = CyberBorder,
-                        focusedContainerColor = CyberSurfaceElevated,
-                        unfocusedContainerColor = CyberSurfaceElevated
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("create_order_price_input")
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onConfirm(clientName, deviceModel, issueDescription, orderCode, parsedFinalPrice)
-                },
-                enabled = !isSubmitting &&
-                    clientName.isNotBlank() &&
-                    deviceModel.isNotBlank() &&
-                    orderCode.length >= 4 &&
-                    isPriceValid,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = CyberNeonGreen,
-                    contentColor = CyberBackground
-                ),
-                modifier = Modifier.testTag("create_order_confirm_button")
-            ) {
-                if (isSubmitting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        color = CyberBackground,
-                        strokeWidth = 2.dp
+                        },
+                        enabled = !isEditMode,
+                        label = { Text("Código único de orden") },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        trailingIcon = {
+                            if (!isEditMode) {
+                                IconButton(
+                                    onClick = {
+                                        val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+                                        val suffix = (1..4).map { chars[Random.nextInt(chars.length)] }.joinToString("")
+                                        orderCode = "ORD-$suffix"
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Refresh,
+                                        contentDescription = "Generar nuevo código",
+                                        tint = CyberCyan
+                                    )
+                                }
+                            }
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = CyberCyan,
+                            unfocusedBorderColor = CyberBorder,
+                            focusedContainerColor = CyberSurfaceElevated,
+                            unfocusedContainerColor = CyberSurfaceElevated
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("create_order_code_input")
                     )
-                } else {
-                    Text(
-                        text = if (isEditMode) "Guardar Cambios" else "Crear Orden",
-                        fontWeight = FontWeight.Bold
+
+                    OutlinedTextField(
+                        value = clientName,
+                        onValueChange = { clientName = it.take(80) },
+                        label = { Text("Nombre del cliente") },
+                        placeholder = { Text("Ej. Sofía Hernández") },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = CyberCyan,
+                            unfocusedBorderColor = CyberBorder,
+                            focusedContainerColor = CyberSurfaceElevated,
+                            unfocusedContainerColor = CyberSurfaceElevated
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("create_order_client_input")
+                    )
+
+                    OutlinedTextField(
+                        value = deviceModel,
+                        onValueChange = { deviceModel = it.take(100) },
+                        label = { Text("Modelo de equipo") },
+                        placeholder = { Text("Ej. Lenovo ThinkPad X1 / RTX 4060") },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = CyberCyan,
+                            unfocusedBorderColor = CyberBorder,
+                            focusedContainerColor = CyberSurfaceElevated,
+                            unfocusedContainerColor = CyberSurfaceElevated
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("create_order_device_input")
+                    )
+
+                    OutlinedTextField(
+                        value = issueDescription,
+                        onValueChange = { issueDescription = it.take(500) },
+                        label = { Text("Servicio a realizar / diagnóstico y notas") },
+                        placeholder = { Text("Ej. Limpieza interna, cambio de pasta térmica y SSD") },
+                        maxLines = 4,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = CyberCyan,
+                            unfocusedBorderColor = CyberBorder,
+                            focusedContainerColor = CyberSurfaceElevated,
+                            unfocusedContainerColor = CyberSurfaceElevated
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("create_order_issue_input")
+                    )
+
+                    OutlinedTextField(
+                        value = priceInput,
+                        onValueChange = { input ->
+                            val cleaned = input.replace(',', '.')
+                            if (cleaned.count { it == '.' } <= 1 && cleaned.all { it.isDigit() || it == '.' }) {
+                                priceInput = cleaned.take(10)
+                            }
+                        },
+                        label = { Text("Precio Final ($ MXN)") },
+                        placeholder = { Text("Ej. 850.00 (opcional)") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.AttachMoney,
+                                contentDescription = null,
+                                tint = CyberNeonGreen
+                            )
+                        },
+                        singleLine = true,
+                        isError = !isPriceValid,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = CyberNeonGreen,
+                            unfocusedBorderColor = CyberBorder,
+                            focusedContainerColor = CyberSurfaceElevated,
+                            unfocusedContainerColor = CyberSurfaceElevated
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("create_order_price_input")
+                    )
+
+                    HorizontalDivider(color = CyberBorder)
+
+                    ReceptionChecklistSection(
+                        hasCharger = hasCharger,
+                        onHasChargerChange = { hasCharger = it },
+                        powersOn = powersOn,
+                        onPowersOnChange = { powersOn = it },
+                        screenIntact = screenIntact,
+                        onScreenIntactChange = { screenIntact = it },
+                        casingComplete = casingComplete,
+                        onCasingCompleteChange = { casingComplete = it },
+                        physicalNotes = physicalNotes,
+                        onPhysicalNotesChange = { physicalNotes = it }
+                    )
+
+                    SignaturePadCard(
+                        strokes = signatureStrokes,
+                        existingSignatureBase64 = preservedSignatureBase64,
+                        canvasSize = signatureCanvasSize,
+                        onCanvasSizeChanged = { signatureCanvasSize = it },
+                        onAddStroke = { stroke ->
+                            preservedSignatureBase64 = null
+                            signatureStrokes = signatureStrokes + listOf(stroke)
+                        },
+                        onClearSignature = {
+                            signatureStrokes = emptyList()
+                            preservedSignatureBase64 = null
+                        }
                     )
                 }
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                enabled = !isSubmitting
-            ) {
-                Text("Cancelar", color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                Spacer(modifier = Modifier.padding(top = 14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = onDismiss,
+                        enabled = !isSubmitting
+                    ) {
+                        Text("Cancelar", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Button(
+                        onClick = {
+                            val finalSignature = encodeSignatureStrokesToBase64(
+                                strokes = signatureStrokes,
+                                canvasSize = signatureCanvasSize
+                            ) ?: preservedSignatureBase64
+                            onConfirm(
+                                clientName,
+                                deviceModel,
+                                issueDescription,
+                                orderCode,
+                                parsedFinalPrice,
+                                ReceptionChecklist(
+                                    hasCharger = hasCharger,
+                                    powersOn = powersOn,
+                                    screenIntact = screenIntact,
+                                    casingComplete = casingComplete,
+                                    physicalNotes = physicalNotes,
+                                    clientSignatureData = finalSignature
+                                )
+                            )
+                        },
+                        enabled = !isSubmitting &&
+                            clientName.isNotBlank() &&
+                            deviceModel.isNotBlank() &&
+                            orderCode.length >= 4 &&
+                            isPriceValid,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CyberNeonGreen,
+                            contentColor = CyberBackground
+                        ),
+                        modifier = Modifier.testTag("create_order_confirm_button")
+                    ) {
+                        if (isSubmitting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = CyberBackground,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Text(
+                                text = if (isEditMode) "Guardar Cambios" else "Crear Orden",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
             }
         }
-    )
+    }
 }
 
 @Composable
 fun OrderCreatedShareDialog(
     order: ServiceOrder,
     onShare: () -> Unit,
+    onShareReceipt: () -> Unit,
     onCopy: () -> Unit,
     onOpenChat: () -> Unit,
     onDismiss: () -> Unit
@@ -294,7 +386,10 @@ fun OrderCreatedShareDialog(
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Text(
                     text = "Comparte este código único con ${order.clientName} para que pueda seguir el estado de su ${order.deviceModel} y chatear contigo.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -335,6 +430,30 @@ fun OrderCreatedShareDialog(
                             )
                         }
                     }
+                }
+
+                ReceptionReceiptBlock(order = order)
+
+                OutlinedButton(
+                    onClick = onShareReceipt,
+                    border = BorderStroke(1.dp, CyberNeonGreen.copy(alpha = 0.8f)),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dialog_share_receipt_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ReceiptLong,
+                        contentDescription = null,
+                        tint = CyberNeonGreen,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Compartir Recibo Visual",
+                        color = CyberNeonGreen,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
 
                 Row(

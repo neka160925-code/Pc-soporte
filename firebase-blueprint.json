@@ -58,6 +58,30 @@
           "type": "number",
           "description": "Optional final service price in MXN."
         },
+        "hasCharger": {
+          "type": "boolean",
+          "description": "Whether the device was received with its charger/power adapter."
+        },
+        "powersOn": {
+          "type": "boolean",
+          "description": "Whether the device powered on at intake."
+        },
+        "screenIntact": {
+          "type": "boolean",
+          "description": "Whether the screen had no cracks or fractures at intake."
+        },
+        "casingComplete": {
+          "type": "boolean",
+          "description": "Whether the housing and screws were complete at intake."
+        },
+        "physicalNotes": {
+          "type": "string",
+          "description": "Optional physical condition notes captured during intake."
+        },
+        "clientSignatureData": {
+          "type": "string",
+          "description": "Compressed Base64 image of the client's digital intake signature."
+        },
         "serviceStatus": {
           "type": "string",
           "enum": ["EN_DIAGNOSTICO", "EN_REPARACION", "ESPERANDO_REFACCION", "LISTO_PARA_ENTREGA"],

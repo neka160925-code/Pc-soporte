@@ -28,8 +28,10 @@ import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -66,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.ReceptionChecklist
 import com.example.data.ServiceCatalogItem
 import com.example.data.ServiceOrder
 import com.example.data.ServiceStatus
@@ -100,6 +103,7 @@ fun TechnicianDashboardScreen(
         issue: String,
         preferredCode: String?,
         finalPrice: Double?,
+        receptionChecklist: ReceptionChecklist,
         onDone: () -> Unit
     ) -> Unit,
     onUpdateOrder: (
@@ -108,6 +112,7 @@ fun TechnicianDashboardScreen(
         deviceModel: String,
         issue: String,
         finalPrice: Double?,
+        receptionChecklist: ReceptionChecklist,
         onDone: () -> Unit
     ) -> Unit,
     onSaveCatalogService: (ServiceCatalogItem, () -> Unit) -> Unit,
@@ -424,6 +429,12 @@ fun TechnicianDashboardScreen(
                                         order = order,
                                         onClick = { onOpenOrderChat(order.orderCode) },
                                         onEditClick = { editingOrder = order },
+                                        onShareReceiptClick = {
+                                            shareVisualOrderReceipt(
+                                                context = context,
+                                                order = order
+                                            )
+                                        },
                                         onShareClick = {
                                             shareFullOrderSummary(
                                                 context = context,
@@ -446,8 +457,8 @@ fun TechnicianDashboardScreen(
             initialSuggestedCode = suggestedCode,
             isSubmitting = isCreatingOrder,
             onDismiss = { showCreateDialog = false },
-            onConfirm = { clientName, deviceModel, issue, customCode, finalPrice ->
-                onCreateOrder(clientName, deviceModel, issue, customCode, finalPrice) {
+            onConfirm = { clientName, deviceModel, issue, customCode, finalPrice, checklist ->
+                onCreateOrder(clientName, deviceModel, issue, customCode, finalPrice, checklist) {
                     showCreateDialog = false
                 }
             }
@@ -461,8 +472,8 @@ fun TechnicianDashboardScreen(
             isSubmitting = isCreatingOrder,
             existingOrder = orderToEdit,
             onDismiss = { editingOrder = null },
-            onConfirm = { clientName, deviceModel, issue, _, finalPrice ->
-                onUpdateOrder(orderToEdit, clientName, deviceModel, issue, finalPrice) {
+            onConfirm = { clientName, deviceModel, issue, _, finalPrice, checklist ->
+                onUpdateOrder(orderToEdit, clientName, deviceModel, issue, finalPrice, checklist) {
                     editingOrder = null
                 }
             }
@@ -474,6 +485,12 @@ fun TechnicianDashboardScreen(
             order = newlyCreatedOrder,
             onShare = {
                 shareFullOrderSummary(
+                    context = context,
+                    order = newlyCreatedOrder
+                )
+            },
+            onShareReceipt = {
+                shareVisualOrderReceipt(
                     context = context,
                     order = newlyCreatedOrder
                 )
@@ -524,8 +541,17 @@ private fun OrderSummaryCard(
     order: ServiceOrder,
     onClick: () -> Unit,
     onEditClick: () -> Unit,
+    onShareReceiptClick: () -> Unit,
     onShareClick: () -> Unit
 ) {
+    val checkedCount = listOf(
+        order.hasCharger,
+        order.powersOn,
+        order.screenIntact,
+        order.casingComplete
+    ).count { it }
+    val hasSignature = !order.clientSignatureData.isNullOrBlank()
+
     Card(
         onClick = onClick,
         colors = CardDefaults.cardColors(containerColor = CyberSurface),
@@ -620,6 +646,51 @@ private fun OrderSummaryCard(
                 )
             }
 
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    color = CyberSurfaceElevated,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, CyberBorder)
+                ) {
+                    Text(
+                        text = "Checklist: $checkedCount/4",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+                if (hasSignature) {
+                    Surface(
+                        color = CyberCyanContainer,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.45f))
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Verified,
+                                contentDescription = null,
+                                tint = CyberCyan,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Firmado",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CyberCyan
+                            )
+                        }
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(10.dp))
 
             Row(
@@ -674,9 +745,9 @@ private fun OrderSummaryCard(
                     onClick = onEditClick,
                     border = BorderStroke(1.dp, CyberBorder),
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(0.95f)
                         .testTag("edit_order_${order.orderCode}")
                 ) {
                     Icon(
@@ -685,17 +756,36 @@ private fun OrderSummaryCard(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Editar", color = MaterialTheme.colorScheme.onSurface)
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Editar", color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                }
+
+                OutlinedButton(
+                    onClick = onShareReceiptClick,
+                    border = BorderStroke(1.dp, CyberNeonGreen.copy(alpha = 0.65f)),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .weight(1.05f)
+                        .testTag("share_receipt_${order.orderCode}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ReceiptLong,
+                        contentDescription = "Recibo visual",
+                        tint = CyberNeonGreen,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Recibo", color = CyberNeonGreen, maxLines = 1)
                 }
 
                 OutlinedButton(
                     onClick = onShareClick,
                     border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.7f)),
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier
-                        .weight(1.3f)
+                        .weight(1.1f)
                         .testTag("share_code_${order.orderCode}")
                 ) {
                     Icon(
@@ -704,8 +794,8 @@ private fun OrderSummaryCard(
                         tint = CyberCyan,
                         modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Compartir Orden", color = CyberCyan, fontWeight = FontWeight.SemiBold)
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Compartir", color = CyberCyan, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
             }
         }

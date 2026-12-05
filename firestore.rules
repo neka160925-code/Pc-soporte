@@ -72,6 +72,12 @@ service cloud.firestore {
              data.deviceModel.size() <= 100 &&
              (!('issueDescription' in data) || data.issueDescription == null || (data.issueDescription is string && data.issueDescription.size() <= 500)) &&
              (!('finalPrice' in data) || data.finalPrice == null || (data.finalPrice is number && data.finalPrice >= 0 && data.finalPrice <= 10000000)) &&
+             (!('hasCharger' in data) || data.hasCharger is bool) &&
+             (!('powersOn' in data) || data.powersOn is bool) &&
+             (!('screenIntact' in data) || data.screenIntact is bool) &&
+             (!('casingComplete' in data) || data.casingComplete is bool) &&
+             (!('physicalNotes' in data) || data.physicalNotes == null || (data.physicalNotes is string && data.physicalNotes.size() <= 300)) &&
+             (!('clientSignatureData' in data) || data.clientSignatureData == null || (data.clientSignatureData is string && data.clientSignatureData.size() <= 150000)) &&
              isValidServiceStatus(data.serviceStatus) &&
              data.lastMessage is string &&
              data.lastMessage.size() <= 300 &&
@@ -172,7 +178,9 @@ service cloud.firestore {
                        ]) &&
                        incoming().keys().hasOnly([
                          'orderCode', 'technicianId', 'clientUid', 'clientName',
-                         'deviceModel', 'issueDescription', 'finalPrice', 'serviceStatus',
+                         'deviceModel', 'issueDescription', 'finalPrice',
+                         'hasCharger', 'powersOn', 'screenIntact', 'casingComplete',
+                         'physicalNotes', 'clientSignatureData', 'serviceStatus',
                          'lastMessage', 'lastMessageSenderRole',
                          'unreadByTech', 'unreadByClient', 'createdAt', 'updatedAt'
                        ]) &&
@@ -186,13 +194,17 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        incoming().keys().hasOnly([
                          'orderCode', 'technicianId', 'clientUid', 'clientName',
-                         'deviceModel', 'issueDescription', 'finalPrice', 'serviceStatus',
+                         'deviceModel', 'issueDescription', 'finalPrice',
+                         'hasCharger', 'powersOn', 'screenIntact', 'casingComplete',
+                         'physicalNotes', 'clientSignatureData', 'serviceStatus',
                          'lastMessage', 'lastMessageSenderRole',
                          'unreadByTech', 'unreadByClient', 'createdAt', 'updatedAt'
                        ]) && (
                          (isTechnician() &&
                           incoming().diff(existing()).affectedKeys().hasOnly([
                             'clientName', 'deviceModel', 'issueDescription', 'finalPrice',
+                            'hasCharger', 'powersOn', 'screenIntact', 'casingComplete',
+                            'physicalNotes', 'clientSignatureData',
                             'serviceStatus', 'lastMessage', 'lastMessageSenderRole',
                             'unreadByTech', 'unreadByClient', 'updatedAt'
                           ])) ||

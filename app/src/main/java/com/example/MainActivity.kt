@@ -245,23 +245,25 @@ private fun AuthenticatedPortal(
                         onSelectFilter = viewModel::setStatusFilter,
                         onOpenOrderChat = viewModel::openOrderFromTechPanel,
                         onRequestSuggestedCode = { viewModel.suggestNextOrderCode() },
-                        onCreateOrder = { clientName, deviceModel, issue, preferredCode, finalPrice, onDone ->
+                        onCreateOrder = { clientName, deviceModel, issue, preferredCode, finalPrice, checklist, onDone ->
                             viewModel.createNewOrder(
                                 clientName = clientName,
                                 deviceModel = deviceModel,
                                 issueDescription = issue,
                                 preferredCode = preferredCode,
                                 finalPrice = finalPrice,
+                                receptionChecklist = checklist,
                                 onCreated = { onDone() }
                             )
                         },
-                        onUpdateOrder = { order, clientName, deviceModel, issue, finalPrice, onDone ->
+                        onUpdateOrder = { order, clientName, deviceModel, issue, finalPrice, checklist, onDone ->
                             viewModel.updateOrderDetails(
                                 order = order,
                                 clientName = clientName,
                                 deviceModel = deviceModel,
                                 issueDescription = issue,
                                 finalPrice = finalPrice,
+                                receptionChecklist = checklist,
                                 onUpdated = onDone
                             )
                         },

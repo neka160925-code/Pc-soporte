@@ -177,7 +177,8 @@ class TechSupportRepository(
         deviceModel: String,
         issueDescription: String,
         preferredCode: String? = null,
-        finalPrice: Double? = null
+        finalPrice: Double? = null,
+        receptionChecklist: ReceptionChecklist = ReceptionChecklist()
     ): Result<ServiceOrder> {
         var docPath = "orders"
         return try {
@@ -185,10 +186,15 @@ class TechSupportRepository(
             val cleanClient = clientName.trim().take(80)
             val cleanDevice = deviceModel.trim().take(100)
             val cleanIssue = issueDescription.trim().take(500)
+            val cleanPhysicalNotes = receptionChecklist.physicalNotes.trim().take(300)
+            val cleanSignature = receptionChecklist.clientSignatureData?.trim()?.takeIf { it.isNotEmpty() }
             require(cleanClient.isNotEmpty()) { "Ingresa el nombre del cliente." }
             require(cleanDevice.isNotEmpty()) { "Ingresa el modelo del equipo." }
             if (finalPrice != null) {
                 require(finalPrice in 0.0..10_000_000.0) { "Ingresa un precio final válido en MXN." }
+            }
+            if (cleanSignature != null) {
+                require(cleanSignature.length <= 150_000) { "La firma digital excede el tamaño permitido." }
             }
 
             val candidateCode = normalizeOrderCode(preferredCode)
@@ -219,6 +225,12 @@ class TechSupportRepository(
                 "deviceModel" to cleanDevice,
                 "issueDescription" to cleanIssue.takeIf { it.isNotEmpty() },
                 "finalPrice" to finalPrice,
+                "hasCharger" to receptionChecklist.hasCharger,
+                "powersOn" to receptionChecklist.powersOn,
+                "screenIntact" to receptionChecklist.screenIntact,
+                "casingComplete" to receptionChecklist.casingComplete,
+                "physicalNotes" to cleanPhysicalNotes.takeIf { it.isNotEmpty() },
+                "clientSignatureData" to cleanSignature,
                 "serviceStatus" to ServiceStatus.EN_DIAGNOSTICO.key,
                 "lastMessage" to initialSummary,
                 "lastMessageSenderRole" to SenderRole.TECH.key,
@@ -238,6 +250,12 @@ class TechSupportRepository(
                 deviceModel = cleanDevice,
                 issueDescription = cleanIssue.takeIf { it.isNotEmpty() },
                 finalPrice = finalPrice,
+                hasCharger = receptionChecklist.hasCharger,
+                powersOn = receptionChecklist.powersOn,
+                screenIntact = receptionChecklist.screenIntact,
+                casingComplete = receptionChecklist.casingComplete,
+                physicalNotes = cleanPhysicalNotes.takeIf { it.isNotEmpty() },
+                clientSignatureData = cleanSignature,
                 serviceStatus = ServiceStatus.EN_DIAGNOSTICO.key,
                 lastMessage = initialSummary,
                 lastMessageSenderRole = SenderRole.TECH.key,
@@ -258,7 +276,8 @@ class TechSupportRepository(
         clientName: String,
         deviceModel: String,
         issueDescription: String,
-        finalPrice: Double?
+        finalPrice: Double?,
+        receptionChecklist: ReceptionChecklist? = null
     ): Result<Unit> {
         val docRef = db.collection("orders").document(order.orderCode)
         return try {
@@ -272,15 +291,28 @@ class TechSupportRepository(
                 require(finalPrice in 0.0..10_000_000.0) { "Ingresa un precio final válido en MXN." }
             }
 
-            docRef.update(
-                mapOf(
-                    "clientName" to cleanClient,
-                    "deviceModel" to cleanDevice,
-                    "issueDescription" to cleanIssue.takeIf { it.isNotEmpty() },
-                    "finalPrice" to finalPrice,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val updates = mutableMapOf<String, Any?>(
+                "clientName" to cleanClient,
+                "deviceModel" to cleanDevice,
+                "issueDescription" to cleanIssue.takeIf { it.isNotEmpty() },
+                "finalPrice" to finalPrice,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (receptionChecklist != null) {
+                val cleanPhysicalNotes = receptionChecklist.physicalNotes.trim().take(300)
+                val cleanSignature = receptionChecklist.clientSignatureData?.trim()?.takeIf { it.isNotEmpty() }
+                if (cleanSignature != null) {
+                    require(cleanSignature.length <= 150_000) { "La firma digital excede el tamaño permitido." }
+                }
+                updates["hasCharger"] = receptionChecklist.hasCharger
+                updates["powersOn"] = receptionChecklist.powersOn
+                updates["screenIntact"] = receptionChecklist.screenIntact
+                updates["casingComplete"] = receptionChecklist.casingComplete
+                updates["physicalNotes"] = cleanPhysicalNotes.takeIf { it.isNotEmpty() }
+                updates["clientSignatureData"] = cleanSignature
+            }
+
+            docRef.update(updates).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

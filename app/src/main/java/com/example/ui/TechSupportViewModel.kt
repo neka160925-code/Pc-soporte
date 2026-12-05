@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.AccessPreferences
 import com.example.data.ChatMessage
 import com.example.data.QuoteStatus
+import com.example.data.ReceptionChecklist
 import com.example.data.SenderRole
 import com.example.data.ServiceCatalogItem
 import com.example.data.ServiceOrder
@@ -339,6 +340,7 @@ class TechSupportViewModel(
         issueDescription: String,
         preferredCode: String?,
         finalPrice: Double?,
+        receptionChecklist: ReceptionChecklist,
         onCreated: (ServiceOrder) -> Unit
     ) {
         viewModelScope.launch {
@@ -348,7 +350,8 @@ class TechSupportViewModel(
                 deviceModel = deviceModel,
                 issueDescription = issueDescription,
                 preferredCode = preferredCode,
-                finalPrice = finalPrice
+                finalPrice = finalPrice,
+                receptionChecklist = receptionChecklist
             )
             _isBusyAction.value = false
             result.fold(
@@ -369,6 +372,7 @@ class TechSupportViewModel(
         deviceModel: String,
         issueDescription: String,
         finalPrice: Double?,
+        receptionChecklist: ReceptionChecklist,
         onUpdated: () -> Unit
     ) {
         viewModelScope.launch {
@@ -378,7 +382,8 @@ class TechSupportViewModel(
                 clientName = clientName,
                 deviceModel = deviceModel,
                 issueDescription = issueDescription,
-                finalPrice = finalPrice
+                finalPrice = finalPrice,
+                receptionChecklist = receptionChecklist
             )
             _isBusyAction.value = false
             result.fold(
